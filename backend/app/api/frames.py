@@ -4,7 +4,7 @@ import io
 import json
 import re
 import uuid
-from collections import deque
+from collections import Counter, deque
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
@@ -161,14 +161,39 @@ def _detect_four_slots(bg_bytes: bytes, ov_bytes: Optional[bytes] = None) -> Opt
         res = _find_boxes_from_mask(trans_mask, 300, 450)
         if res:
             return res
-        # 2) Solid light-gray placeholder slots (like #CBD2DA)
-        gray_mask = [
-            p[3] >= 128 and 155 <= p[0] <= 232 and 155 <= p[1] <= 232 and 155 <= p[2] <= 232 and (max(p[0], p[1], p[2]) - min(p[0], p[1], p[2]) <= 24)
-            for p in pixels
-        ]
-        res = _find_boxes_from_mask(gray_mask, 300, 450)
-        if res:
-            return res
+
+        # 2) Dominant flat-color placeholder slots (works on patterned/wood/textured backgrounds)
+        flat_buckets: List[Tuple[int, int, int]] = []
+        mw, mh = 300, 450
+        for y in range(15, mh - 40):
+            for x in range(10, mw - 10):
+                c = pixels[y * mw + x]
+                if c[3] < 128:
+                    continue
+                if c[0] >= 245 and c[1] >= 245 and c[2] >= 245:
+                    continue
+                if c[0] <= 12 and c[1] <= 12 and c[2] <= 12:
+                    continue
+                cr = pixels[y * mw + x + 1]
+                cd = pixels[(y + 1) * mw + x]
+                if (
+                    max(abs(c[0] - cr[0]), abs(c[1] - cr[1]), abs(c[2] - cr[2])) <= 5
+                    and max(abs(c[0] - cd[0]), abs(c[1] - cd[1]), abs(c[2] - cd[2])) <= 5
+                ):
+                    flat_buckets.append((c[0] // 8 * 8, c[1] // 8 * 8, c[2] // 8 * 8))
+
+        for (br, bg_c, bb), _ in Counter(flat_buckets).most_common(3):
+            tr, tg, tb = br + 4, bg_c + 4, bb + 4
+            color_mask = [
+                p[3] >= 128
+                and abs(p[0] - tr) <= 12
+                and abs(p[1] - tg) <= 12
+                and abs(p[2] - tb) <= 12
+                for p in pixels
+            ]
+            res = _find_boxes_from_mask(color_mask, mw, mh)
+            if res:
+                return res
     return None
 
 
