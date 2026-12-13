@@ -1,0 +1,18 @@
+{
+  "name": "코드온 포토부스",
+  "short_name": "CODEON PHOTO",
+  "description": "치동고등학교 코드온 동아리 발표회 포토부스 시스템",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f5f4",
+  "theme_color": "#111827",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,348 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle2, Eye, Flag, Lock, PhoneCall, Search } from "lucide-react";
+import { apiFetch, ApiError } from "../../api/client";
+import { useFeedback } from "../ui/FeedbackProvider";
+import AdminSectionHeader from "./AdminSectionHeader";
+import { AdminUser, TicketRow } from "./AdminTypes";
+
+interface TicketDetail extends TicketRow {
+  notes: { id: number; content: string; is_important: boolean; created_at: string }[];
+  contacts: { id: number; contact_status: string; note: string | null; created_at: string }[];
+}
+
+export default function ClaimAndRecordsTab({
+  admin,
+  selectedTicketId,
+  onSelectTicket,
+}: {
+  admin: AdminUser;
+  selectedTicketId: number | null;
+  onSelectTicket: (id: number | null) => void;
+}) {
+  const { toast, webPrompt } = useFeedback();
+  const [q, setQ] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [results, setResults] = useState<TicketRow[]>([]);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [detail, setDetail] = useState<TicketDetail | null>(null);
+  const [unmaskedPii, setUnmaskedPii] = useState<{ name: string; student_id: string; phone: string } | null>(null);
+  const [claimCopies, setClaimCopies] = useState(1);
+  const [noteInput, setNoteInput] = useState("");
+  const [noteImportant, setNoteImportant] = useState(false);
+  const [contactStatus, setContactStatus] = useState("contacted");
+  const [contactNote, setContactNote] = useState("");
+
+  const searchTickets = useCallback(async () => {
+    const params = new URLSearchParams({ page: "1", page_size: "2000", sort: "management_no" });
+    if (q.trim()) params.set("q", q.trim());
+    const res = await apiFetch<{ items: TicketRow[] }>(`/api/admin/tickets?${params}`);
+    setResults(res.items);
+    setLastUpdated(new Date());
+  }, [q]);
+
+  const loadDetail = useCallback(async (id: number) => {
+    const d = await apiFetch<TicketDetail>(`/api/admin/tickets/${id}`);
+    setDetail(d);
+    setUnmaskedPii(null);
+    setClaimCopies(d.claim.deliverable_copies > 0 ? d.claim.deliverable_copies : 0);
+  }, []);
+
+  useEffect(() => {
+    searchTickets();
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        searchTickets();
+        if (detail?.id) {
+          apiFetch<TicketDetail>(`/api/admin/tickets/${detail.id}`)
+            .then((d) => setDetail(d))
+            .catch(() => {});
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [searchTickets, detail?.id]);
+
+  useEffect(() => {
+    if (selectedTicketId) {
+      loadDetail(selectedTicketId);
+    }
+  }, [selectedTicketId, loadDetail]);
+
+  const handleViewPii = async () => {
+    if (!detail) return;
+    const pw = await webPrompt("개인정보 원문 조회를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+    if (!pw) return;
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      const pii = await apiFetch<{ name: string; student_id: string; phone: string }>(`/api/admin/tickets/${detail.id}/pii`);
+      setUnmaskedPii(pii);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "재인증 또는 개인정보 조회 실패", "error");
+    }
+  };
+
+  const handleClaim = async () => {
+    if (!detail) return;
+    const maxDeliverable = detail.claim.deliverable_copies;
+    if (maxDeliverable <= 0) {
+      toast("인화 완료가 확인된 전달 가능 매수가 없습니다.", "error");
+      return;
+    }
+    if (claimCopies < 1 || claimCopies > maxDeliverable) {
+      toast(`전달 매수는 1매에서 ${maxDeliverable}매 사이여야 합니다.`, "error");
+      return;
+    }
+    try {
+      await apiFetch(`/api/admin/tickets/${detail.id}/claim`, {
+        method: "POST",
+        body: JSON.stringify({ delivered_copies: claimCopies }),
+      });
+      toast(`${detail.management_no} 수령 처리 완료 (${claimCopies}매)`, "success");
+      setQ("");
+      setUnmaskedPii(null);
+      setDetail(null);
+      onSelectTicket(null);
+      searchTickets();
+      window.setTimeout(() => searchInputRef.current?.focus(), 50);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "수령 처리 실패", "error");
+    }
+  };
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail || !noteInput.trim()) return;
+    await apiFetch(`/api/admin/tickets/${detail.id}/notes`, {
+      method: "POST",
+      body: JSON.stringify({ content: noteInput.trim(), is_important: noteImportant }),
+    });
+    setNoteInput("");
+    setNoteImportant(false);
+    loadDetail(detail.id);
+  };
+
+  const handleToggleFlag = async (flag: "is_important" | "is_lost") => {
+    if (!detail) return;
+    await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
+      method: "PATCH",
+      body: JSON.stringify({ [flag]: !detail[flag] }),
+    });
+    loadDetail(detail.id);
+  };
+
+  const handleLogContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    await apiFetch(`/api/admin/tickets/${detail.id}/contacts`, {
+      method: "POST",
+      body: JSON.stringify({ contact_status: contactStatus, note: contactNote }),
+    });
+    setContactNote("");
+    loadDetail(detail.id);
+  };
+
+  return (
+    <div className="space-y-6">
+      <AdminSectionHeader
+        title="촬영 · 수령 관리"
+        description="관리번호·대기번호·이름·학번으로 티켓을 검색하고 촬영 사진 확인, 수령 처리 및 메모를 관리합니다."
+        lastUpdated={lastUpdated}
+        intervalLabel="1초"
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
+      {/* Left: Fast Search */}
+      <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3 h-fit">
+        <h2 className="font-bold text-base">수령 및 촬영 검색</h2>
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="관리번호(숫자), 대기번호, 이름, 학번..."
+            className="w-full pl-9 pr-3 py-2 border border-stone-300 rounded-lg text-sm"
+          />
+        </div>
+        <div className="divide-y divide-stone-100 max-h-[65vh] overflow-y-auto">
+          {results.map((r) => (
+            <button
+              key={r.id}
+              onClick={() => onSelectTicket(r.id)}
+              className={`w-full text-left p-3 hover:bg-stone-50 transition ${detail?.id === r.id ? "bg-stone-100" : ""}`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm">{r.management_no}</span>
+                <span className="text-xs font-bold text-stone-700">{r.display_queue_no || "-"}</span>
+              </div>
+              <div className="text-xs text-stone-500 mt-0.5 flex justify-between">
+                <span>{r.recipient_masked ? `${r.recipient_masked.name} (${r.recipient_masked.student_id})` : "미촬영"}</span>
+                <span className={r.claim.status === "claimed" ? "text-emerald-700 font-semibold" : ""}>
+                  {r.claim.status === "claimed" ? "수령완료" : r.claim.status === "partial" ? "부분수령" : "미수령"}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Right: Detail & Claim */}
+      {detail ? (
+        <div className="space-y-5">
+          <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-2xl font-extrabold">{detail.management_no}</h3>
+                  {detail.display_queue_no && (
+                    <span className="px-2.5 py-0.5 rounded bg-stone-900 text-white text-sm font-bold">{detail.display_queue_no}</span>
+                  )}
+                </div>
+                <p className="text-xs text-stone-500 mt-1">촬영코드: {detail.capture_code} · 상태: {detail.status} · 촬영: {detail.capture_status}</p>
+              </div>
+              <div className="flex gap-2 text-xs">
+                <button
+                  onClick={() => handleToggleFlag("is_important")}
+                  className={`px-3 py-1.5 rounded border flex items-center gap-1 ${detail.is_important ? "bg-amber-100 border-amber-400 text-amber-900 font-semibold" : "border-stone-300"}`}
+                >
+                  <Flag className="w-3.5 h-3.5" /> 중요
+                </button>
+                <button
+                  onClick={() => handleToggleFlag("is_lost")}
+                  className={`px-3 py-1.5 rounded border ${detail.is_lost ? "bg-red-100 border-red-400 text-red-900 font-semibold" : "border-stone-300"}`}
+                >
+                  티켓 분실
+                </button>
+              </div>
+            </div>
+
+            {/* Recipient PII (Masked by default!) */}
+            <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm space-y-1">
+                <div className="text-xs font-semibold text-stone-500 flex items-center gap-1">
+                  <Lock className="w-3.5 h-3.5" /> 대표 수령인 정보 {unmaskedPii ? "(원문 열람 중)" : "(마스킹 보호)"}
+                </div>
+                {unmaskedPii ? (
+                  <div className="font-bold text-stone-900">
+                    {unmaskedPii.name} · {unmaskedPii.student_id} · {unmaskedPii.phone}
+                  </div>
+                ) : detail.recipient_masked ? (
+                  <div>
+                    {detail.recipient_masked.name} · {detail.recipient_masked.student_id} · {detail.recipient_masked.phone}
+                  </div>
+                ) : (
+                  <div className="text-stone-400">등록된 수령인 정보 없음</div>
+                )}
+              </div>
+              {admin.role === "super_admin" && detail.recipient_masked && !detail.recipient_masked.pii_deleted && !unmaskedPii && (
+                <button onClick={handleViewPii} className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5" /> 개인정보 보기
+                </button>
+              )}
+            </div>
+
+            {/* Photo & Claim */}
+            <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-5 items-start">
+              <div className="aspect-[2/3] bg-stone-100 border border-stone-200 rounded-lg overflow-hidden flex items-center justify-center">
+                {detail.has_final_photo ? (
+                  <img src={`/api/admin/tickets/${detail.id}/photo`} alt="최종 사진" className="w-full h-full object-contain" />
+                ) : (
+                  <span className="text-xs text-stone-400">사진 없음</span>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <div className="p-4 border border-stone-200 rounded-lg space-y-3">
+                  <h4 className="font-bold text-sm flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" /> 사진 수령 처리
+                  </h4>
+                  {detail.print_order ? (
+                    <>
+                      <div className="text-xs text-stone-600 space-y-1">
+                        <div>
+                          신청: <strong>{detail.print_order.requested_copies}매</strong> · 실물 확인 완료:{" "}
+                          <strong>{detail.print_order.confirmed_copies}매</strong> · 이미 전달:{" "}
+                          <strong>{detail.claim.delivered_copies}매</strong>
+                        </div>
+                        <div>
+                          현재 전달 가능: <strong className={detail.claim.deliverable_copies > 0 ? "text-emerald-700" : "text-red-700"}>{detail.claim.deliverable_copies}매</strong>
+                        </div>
+                      </div>
+                      {detail.claim.status === "claimed" ? (
+                        <p className="text-xs font-semibold text-emerald-700">모든 사진의 수령이 완료되었습니다.</p>
+                      ) : detail.claim.deliverable_copies <= 0 ? (
+                        <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                          아직 실물 인화 완료가 확인된 매수가 0매이므로 수령 처리할 수 없습니다. 인화 관리에서 출력 확인 후 진행해 주세요.
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={detail.claim.deliverable_copies}
+                            value={claimCopies}
+                            onChange={(e) => setClaimCopies(Math.max(1, Math.min(detail.claim.deliverable_copies, Number(e.target.value) || 1)))}
+                            className="w-20 px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                          />
+                          <button onClick={handleClaim} className="px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-semibold">
+                            수령 처리 ({claimCopies}매)
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-xs text-stone-500">아직 인화 신청이 완료되지 않았습니다.</p>
+                  )}
+                </div>
+
+                {/* Contact Log */}
+                <form onSubmit={handleLogContact} className="p-4 border border-stone-200 rounded-lg space-y-2">
+                  <h4 className="font-bold text-sm flex items-center gap-1.5"><PhoneCall className="w-4 h-4" /> 미수령/오류 연락 기록</h4>
+                  <div className="flex gap-2">
+                    <select value={contactStatus} onChange={(e) => setContactStatus(e.target.value)} className="px-2.5 py-1.5 border border-stone-300 rounded text-xs">
+                      <option value="needed">연락 필요</option>
+                      <option value="contacted">연락 완료</option>
+                      <option value="unreachable">연락 불가</option>
+                      <option value="scheduled">수령 예정</option>
+                      <option value="claimed">수령 완료</option>
+                    </select>
+                    <input type="text" value={contactNote} onChange={(e) => setContactNote(e.target.value)} placeholder="연락 메모" className="flex-1 px-2.5 py-1.5 border border-stone-300 rounded text-xs" />
+                    <button type="submit" className="px-3 py-1.5 bg-stone-800 text-white rounded text-xs">저장</button>
+                  </div>
+                  {detail.contacts.map((c) => (
+                    <div key={c.id} className="text-xs text-stone-600">
+                      [{c.contact_status}] {c.note} ({new Date(c.created_at).toLocaleString("ko-KR")})
+                    </div>
+                  ))}
+                </form>
+
+                {/* Admin Notes */}
+                <form onSubmit={handleAddNote} className="p-4 border border-stone-200 rounded-lg space-y-2">
+                  <h4 className="font-bold text-sm">운영진 메모</h4>
+                  <div className="flex gap-2">
+                    <input type="text" value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="메모 입력..." className="flex-1 px-2.5 py-1.5 border border-stone-300 rounded text-xs" />
+                    <label className="flex items-center gap-1 text-xs">
+                      <input type="checkbox" checked={noteImportant} onChange={(e) => setNoteImportant(e.target.checked)} /> 중요
+                    </label>
+                    <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded text-xs">추가</button>
+                  </div>
+                  {detail.notes.map((n) => (
+                    <div key={n.id} className="text-xs p-2 bg-stone-50 rounded">
+                      {n.is_important && <strong className="text-amber-700 mr-1">[중요]</strong>}
+                      {n.content}
+                    </div>
+                  ))}
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="bg-white border border-stone-200 rounded-xl p-12 text-center text-stone-500 text-sm">
+          왼쪽 목록에서 티켓을 선택하거나 관리번호·대기번호로 검색하세요.
+        </div>
+      )}
+      </div>
+    </div>
+  );
+}

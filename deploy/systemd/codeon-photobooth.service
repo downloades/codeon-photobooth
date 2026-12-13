@@ -1,0 +1,19 @@
+[Unit]
+Description=CODEON PHOTOBOOTH FastAPI Backend
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/codeon-photobooth/backend
+EnvironmentFile=/etc/codeon-photobooth/backend.env
+ExecStart=/opt/codeon-photobooth/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

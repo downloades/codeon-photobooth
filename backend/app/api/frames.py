@@ -1,0 +1,268 @@
+from __future__ import annotations
+
+import io
+import json
+import re
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from PIL import Image, ImageDraw
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.deps import get_current_admin, require_reauth, require_super_admin
+from app.core.security import safe_join
+from app.models import Admin, AdminSession, Frame
+from app.services.audit_service import log_audit
+from app.services.bootstrap_service import DEFAULT_SLOTS
+
+router = APIRouter(prefix="/api/admin/frames", tags=["admin-frames"])
+
+
+class FrameUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    description: Optional[str] = Field(default=None, max_length=255)
+    is_active: Optional[bool] = None
+    sort_order: Optional[int] = None
+    slots: Optional[List[Dict[str, int]]] = None
+
+
+@router.get("")
+def list_frames(
+    _auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    frames = db.query(Frame).order_by(Frame.sort_order.asc(), Frame.id.asc()).all()
+    return [
+        {
+            "id": f.id,
+            "name": f.name,
+            "slug": f.slug,
+            "description": f.description,
+            "is_active": f.is_active,
+            "sort_order": f.sort_order,
+            "slots": json.loads(f.slots_json),
+            "bg_url": f"/api/kiosk/frames/{f.id}/asset/bg",
+            "overlay_url": f"/api/kiosk/frames/{f.id}/asset/overlay" if f.overlay_filename else None,
+            "thumb_url": f"/api/kiosk/frames/{f.id}/asset/thumb" if f.thumbnail_filename else None,
+            "updated_at": f.updated_at.isoformat(),
+        }
+        for f in frames
+    ]
+
+
+def _generate_unique_slug(db: Session, name: str, raw_slug: Optional[str]) -> str:
+    base_src = (raw_slug or "").strip() or name.strip()
+    base = re.sub(r"[^a-z0-9\-]", "-", base_src.lower())
+    base = re.sub(r"-+", "-", base).strip("-")
+    if not base:
+        base = f"frame-{uuid.uuid4().hex[:8]}"
+    candidate = base[:56]
+    idx = 2
+    while db.query(Frame).filter(Frame.slug == candidate).first() is not None:
+        suffix = f"-{idx}"
+        candidate = f"{base[:64 - len(suffix)]}{suffix}"
+        idx += 1
+    return candidate
+
+
+def _build_auto_thumbnail(bg_bytes: bytes, ov_bytes: Optional[bytes]) -> bytes:
+    with Image.open(io.BytesIO(bg_bytes)) as bg_src:
+        canvas = bg_src.convert("RGBA")
+        if canvas.size != (1200, 1800):
+            canvas = canvas.resize((1200, 1800), Image.Resampling.LANCZOS)
+    if ov_bytes:
+        with Image.open(io.BytesIO(ov_bytes)) as ov_src:
+            ov_rgba = ov_src.convert("RGBA")
+            if ov_rgba.size != (1200, 1800):
+                ov_rgba = ov_rgba.resize((1200, 1800), Image.Resampling.LANCZOS)
+            canvas.alpha_composite(ov_rgba)
+    thumb = canvas.resize((400, 600), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    thumb.save(out, format="PNG")
+    return out.getvalue()
+
+
+@router.post("")
+async def create_frame(
+    name: str = Form(...),
+    slug: Optional[str] = Form(default=None),
+    description: str = Form(""),
+    sort_order: int = Form(10),
+    slots_json: str = Form(json.dumps(DEFAULT_SLOTS)),
+    bg_file: UploadFile = File(...),
+    overlay_file: Optional[UploadFile] = File(default=None),
+    thumb_file: Optional[UploadFile] = File(default=None),
+    auth: Tuple[Admin, AdminSession] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    clean_slug = _generate_unique_slug(db, name, slug)
+
+    try:
+        parsed_slots = json.loads(slots_json)
+        if not isinstance(parsed_slots, list) or len(parsed_slots) != 4:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="슬롯 JSON은 4개의 {x, y, w, h} 항목이어야 합니다.")
+
+    frames_dir = get_settings().storage_path / "frames"
+    bg_bytes = await bg_file.read()
+    bg_name = f"{clean_slug}_bg.png"
+    safe_join(frames_dir, bg_name).write_bytes(bg_bytes)
+
+    ov_name = None
+    ov_bytes: Optional[bytes] = None
+    if overlay_file:
+        ov_bytes = await overlay_file.read()
+        ov_name = f"{clean_slug}_overlay.png"
+        safe_join(frames_dir, ov_name).write_bytes(ov_bytes)
+
+    th_name = f"{clean_slug}_thumb.png"
+    if thumb_file:
+        safe_join(frames_dir, th_name).write_bytes(await thumb_file.read())
+    else:
+        safe_join(frames_dir, th_name).write_bytes(_build_auto_thumbnail(bg_bytes, ov_bytes))
+
+    f = Frame(
+        name=name.strip(),
+        slug=clean_slug,
+        description=description.strip(),
+        bg_filename=bg_name,
+        overlay_filename=ov_name,
+        thumbnail_filename=th_name,
+        slots_json=json.dumps(parsed_slots),
+        is_active=True,
+        sort_order=sort_order,
+    )
+    db.add(f)
+    admin, _ = auth
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="frame_created", detail={"slug": clean_slug})
+    db.commit()
+    return {"id": f.id, "slug": f.slug}
+
+
+@router.patch("/{frame_id}")
+def update_frame(
+    frame_id: int,
+    payload: FrameUpdateRequest,
+    auth: Tuple[Admin, AdminSession] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    f = db.query(Frame).filter(Frame.id == frame_id).first()
+    if not f:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임을 찾을 수 없습니다.")
+    if payload.name is not None:
+        f.name = payload.name.strip()
+    if payload.description is not None:
+        f.description = payload.description.strip()
+    if payload.is_active is not None:
+        f.is_active = payload.is_active
+    if payload.sort_order is not None:
+        f.sort_order = payload.sort_order
+    if payload.slots is not None:
+        if len(payload.slots) != 4:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="슬롯은 4개여야 합니다.")
+        f.slots_json = json.dumps(payload.slots)
+
+    admin, _ = auth
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="frame_updated", target_id=str(f.id))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{frame_id}/assets")
+async def replace_frame_assets(
+    frame_id: int,
+    bg_file: Optional[UploadFile] = File(default=None),
+    overlay_file: Optional[UploadFile] = File(default=None),
+    thumb_file: Optional[UploadFile] = File(default=None),
+    auth: Tuple[Admin, AdminSession] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    f = db.query(Frame).filter(Frame.id == frame_id).first()
+    if not f:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임을 찾을 수 없습니다.")
+    frames_dir = get_settings().storage_path / "frames"
+    if bg_file:
+        bg_name = f"{f.slug}_bg.png"
+        safe_join(frames_dir, bg_name).write_bytes(await bg_file.read())
+        f.bg_filename = bg_name
+    if overlay_file:
+        ov_name = f"{f.slug}_overlay.png"
+        safe_join(frames_dir, ov_name).write_bytes(await overlay_file.read())
+        f.overlay_filename = ov_name
+    if thumb_file:
+        th_name = f"{f.slug}_thumb.png"
+        safe_join(frames_dir, th_name).write_bytes(await thumb_file.read())
+        f.thumbnail_filename = th_name
+
+    admin, _ = auth
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="frame_assets_replaced", target_id=str(f.id))
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{frame_id}/preview-sample")
+def preview_frame_with_samples(
+    frame_id: int,
+    _auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    f = db.query(Frame).filter(Frame.id == frame_id).first()
+    if not f:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임을 찾을 수 없습니다.")
+    frames_dir = get_settings().storage_path / "frames"
+    bg_path = safe_join(frames_dir, f.bg_filename)
+    ov_path = safe_join(frames_dir, f.overlay_filename) if f.overlay_filename else None
+    slots = json.loads(f.slots_json)
+
+    canvas_img = Image.new("RGBA", (1200, 1800), (255, 255, 255, 255))
+    if bg_path.exists():
+        with Image.open(bg_path) as bg:
+            canvas_img.alpha_composite(bg.convert("RGBA").resize((1200, 1800), Image.Resampling.LANCZOS))
+
+    sample_colors = [(59, 130, 246, 255), (16, 185, 129, 255), (245, 158, 11, 255), (139, 92, 246, 255)]
+    draw = ImageDraw.Draw(canvas_img)
+    for idx, s in enumerate(slots[:4]):
+        x, y, w, h = int(s["x"]), int(s["y"]), int(s["w"]), int(s["h"])
+        draw.rectangle([x, y, x + w, y + h], fill=sample_colors[idx % 4])
+        draw.text((x + w // 2, y + h // 2), f"SAMPLE {idx + 1}", fill=(255, 255, 255, 255), anchor="mm")
+
+    if ov_path and ov_path.exists():
+        with Image.open(ov_path) as ov:
+            canvas_img.alpha_composite(ov.convert("RGBA").resize((1200, 1800), Image.Resampling.LANCZOS))
+
+    thumb = canvas_img.convert("RGB").resize((400, 600), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    thumb.save(buf, format="PNG")
+    return Response(content=buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/{frame_id}")
+def delete_frame(
+    frame_id: int,
+    auth: Tuple[Admin, AdminSession] = Depends(require_reauth),
+    db: Session = Depends(get_db),
+):
+    admin, sess = auth
+    f = db.query(Frame).filter(Frame.id == frame_id).first()
+    if not f:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임을 찾을 수 없습니다.")
+    frames_dir = get_settings().storage_path / "frames"
+    for fname in (f.bg_filename, f.overlay_filename, f.thumbnail_filename):
+        if fname:
+            try:
+                p = safe_join(frames_dir, fname)
+                if p.exists():
+                    p.unlink()
+            except Exception:
+                pass
+    slug = f.slug
+    db.delete(f)
+    admin, _ = auth
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="frame_deleted", detail={"slug": slug})
+    db.commit()
+    return {"ok": True}
