@@ -471,6 +471,10 @@ def delete_agent(
     meta = dict(get_setting(db, "agent_runtime_meta", {}) or {})
     if meta.pop(str(agent.id), None) is not None:
         set_settings(db, {"agent_runtime_meta": meta})
+    db.query(ErrorLog).filter(ErrorLog.source.in_(["printer", "agent"]), ErrorLog.resolved.is_(False)).update(
+        {"resolved": True, "resolved_at": datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
     db.delete(agent)
     admin, sess = auth
     sess.reauth_until = None
