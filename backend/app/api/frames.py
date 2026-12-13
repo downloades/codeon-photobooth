@@ -124,6 +124,27 @@ def _find_boxes_from_mask(mask: List[bool], mw: int, mh: int) -> Optional[List[D
             if y + 1 < mh and mask[idx + mw] and not visited[idx + mw]:
                 visited[idx + mw] = 1
                 q.append(idx + mw)
+        # Trim sparse 1-2px leaked tails from bounding box using >=65% row/col coverage
+        while min_y < max_y:
+            row_cnt = sum(1 for xx in range(min_x, max_x + 1) if mask[min_y * mw + xx])
+            if row_cnt >= (max_x - min_x + 1) * 0.65:
+                break
+            min_y += 1
+        while max_y > min_y:
+            row_cnt = sum(1 for xx in range(min_x, max_x + 1) if mask[max_y * mw + xx])
+            if row_cnt >= (max_x - min_x + 1) * 0.65:
+                break
+            max_y -= 1
+        while min_x < max_x:
+            col_cnt = sum(1 for yy in range(min_y, max_y + 1) if mask[yy * mw + min_x])
+            if col_cnt >= (max_y - min_y + 1) * 0.65:
+                break
+            min_x += 1
+        while max_x > min_x:
+            col_cnt = sum(1 for yy in range(min_y, max_y + 1) if mask[yy * mw + max_x])
+            if col_cnt >= (max_y - min_y + 1) * 0.65:
+                break
+            max_x -= 1
         bw = (max_x - min_x + 1) * 4
         bh = (max_y - min_y + 1) * 4
         if area >= 1500 and 200 <= bw <= 1050 and 200 <= bh <= 1250:
@@ -162,6 +183,18 @@ def _detect_four_slots(bg_bytes: bytes, ov_bytes: Optional[bytes] = None) -> Opt
         if res:
             return res
 
+        # 1.5) Exact Canva placeholder color (#c8d1d9 -> RGB 200, 209, 217)
+        canva_mask = [
+            p[3] >= 128
+            and abs(p[0] - 200) <= 4
+            and abs(p[1] - 209) <= 4
+            and abs(p[2] - 217) <= 4
+            for p in pixels
+        ]
+        res = _find_boxes_from_mask(canva_mask, 300, 450)
+        if res:
+            return res
+
         # 2) Dominant flat-color placeholder slots (works on patterned/wood/textured backgrounds)
         flat_buckets: List[Tuple[int, int, int]] = []
         mw, mh = 300, 450
@@ -184,16 +217,17 @@ def _detect_four_slots(bg_bytes: bytes, ov_bytes: Optional[bytes] = None) -> Opt
 
         for (br, bg_c, bb), _ in Counter(flat_buckets).most_common(3):
             tr, tg, tb = br + 4, bg_c + 4, bb + 4
-            color_mask = [
-                p[3] >= 128
-                and abs(p[0] - tr) <= 12
-                and abs(p[1] - tg) <= 12
-                and abs(p[2] - tb) <= 12
-                for p in pixels
-            ]
-            res = _find_boxes_from_mask(color_mask, mw, mh)
-            if res:
-                return res
+            for tol in (5, 10):
+                color_mask = [
+                    p[3] >= 128
+                    and abs(p[0] - tr) <= tol
+                    and abs(p[1] - tg) <= tol
+                    and abs(p[2] - tb) <= tol
+                    for p in pixels
+                ]
+                res = _find_boxes_from_mask(color_mask, mw, mh)
+                if res:
+                    return res
     return None
 
 
