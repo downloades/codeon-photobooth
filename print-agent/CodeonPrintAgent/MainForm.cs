@@ -59,20 +59,7 @@ public sealed class MainForm : Form
         BuildUi();
         LoadConfigToUi();
 
-        _logger.OnLogLine += line =>
-        {
-            if (IsHandleCreated && !IsDisposed)
-            {
-                BeginInvoke(() =>
-                {
-                    _txtLogs.AppendText(line + Environment.NewLine);
-                    if (_txtLogs.Lines.Length > 300)
-                    {
-                        _txtLogs.Lines = _txtLogs.Lines[^200..];
-                    }
-                });
-            }
-        };
+        _logger.OnLogLine += AppendUiLog;
 
         FormClosing += (_, e) =>
         {
@@ -332,10 +319,15 @@ public sealed class MainForm : Form
                 var nowStr = DateTime.Now.ToString("HH:mm:ss");
                 UpdateStatusLabels($"정상 연결 ({nowStr})", true, health);
                 var nowUtc = DateTime.UtcNow;
+                var hbMsg = $"서버 통신 중 (Heartbeat {res.StatusCode}) · 프린터: {printerLabel} ({health.PrinterStatus}) · 대기열: {(res.QueuePaused ? "일시정지" : "대기 중")}";
                 if (_lastHeartbeatOk != true || (nowUtc - _lastHeartbeatLogUtc).TotalSeconds >= 60)
                 {
-                    _logger.Info($"서버 통신 중 (Heartbeat {res.StatusCode}) · 프린터: {printerLabel} ({health.PrinterStatus}) · 대기열: {(res.QueuePaused ? "일시정지" : "대기 중")}");
+                    _logger.Info(hbMsg);
                     _lastHeartbeatLogUtc = nowUtc;
+                }
+                else
+                {
+                    AppendUiLog($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [INFO] {hbMsg}");
                 }
                 _lastHeartbeatOk = true;
             }
@@ -365,19 +357,12 @@ public sealed class MainForm : Form
 
     private async Task RunHeartbeatLoopAsync(CancellationToken ct)
     {
-        int backoffSec = 5;
+        int backoffMs = 1000;
         while (!ct.IsCancellationRequested)
         {
             bool reached = await SendHeartbeatOnceAsync(ct);
-            if (reached)
-            {
-                backoffSec = 5;
-            }
-            else
-            {
-                backoffSec = Math.Min(30, backoffSec * 2);
-            }
-            await Task.Delay(TimeSpan.FromSeconds(backoffSec), ct).ContinueWith(_ => { });
+            backoffMs = reached ? 1000 : Math.Min(30000, backoffMs * 2);
+            await Task.Delay(backoffMs, ct).ContinueWith(_ => { });
         }
     }
 
@@ -391,9 +376,15 @@ public sealed class MainForm : Form
                 if (!_pausedLocal && _cfg.AutoPrintEnabled && !string.IsNullOrWhiteSpace(_cfg.GetToken()))
                 {
                     var poll = await _api.PollJobAsync(_cfg, ct);
-                    if (poll?.Job is not null)
+                    if (poll is not null)
                     {
-                        await ProcessJobAsync(poll.Job, ct);
+                        var queueState = poll.QueuePaused ? "일시정지" : poll.PrinterBlocked ? "프린터 대기" : "대기 중";
+                        var jobText = poll.Job is not null ? $"작업 #{poll.Job.JobId}" : "대기 작업 없음";
+                        AppendUiLog($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [INFO] 서버 통신 중 (Poll 200) · {jobText} · 상태: {queueState}");
+                        if (poll.Job is not null)
+                        {
+                            await ProcessJobAsync(poll.Job, ct);
+                        }
                     }
                 }
                 backoffMs = 1000;
@@ -482,6 +473,21 @@ public sealed class MainForm : Form
             {
                 try { File.Delete(localImg); } catch { }
             }
+        }
+    }
+
+    private void AppendUiLog(string line)
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            BeginInvoke(() =>
+            {
+                _txtLogs.AppendText(line + Environment.NewLine);
+                if (_txtLogs.Lines.Length > 250)
+                {
+                    _txtLogs.Lines = _txtLogs.Lines[^150..];
+                }
+            });
         }
     }
 

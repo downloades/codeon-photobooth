@@ -309,6 +309,13 @@ def admin_dashboard(
     unclaimed_cnt = max(0, used_tickets - claimed_cnt)
 
     unresolved_errors = db.query(func.count(ErrorLog.id)).filter(ErrorLog.resolved.is_(False)).scalar() or 0
+    unresolved_items = (
+        db.query(ErrorLog)
+        .filter(ErrorLog.resolved.is_(False))
+        .order_by(desc(ErrorLog.id))
+        .limit(5)
+        .all()
+    )
     now = datetime.now(timezone.utc)
     readiness = get_equipment_readiness(db)
     pending_orders_cnt = (
@@ -364,6 +371,17 @@ def admin_dashboard(
         "inventory": inv,
         "agent": active_agent,
         "unresolved_errors": unresolved_errors,
+        "unresolved_error_items": [
+            {
+                "id": e.id,
+                "source": e.source,
+                "code": e.code,
+                "severity": e.severity,
+                "message": e.message,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in unresolved_items
+        ],
         "poll_ms": int(cfg.get("poll_dashboard_ms", 1000)),
         "server_time": now.isoformat(),
     }
@@ -807,6 +825,13 @@ def equipment_check(
 
     inv = get_inventory_summary(db)
     unresolved_errors = db.query(func.count(ErrorLog.id)).filter(ErrorLog.resolved.is_(False)).scalar() or 0
+    unresolved_items = (
+        db.query(ErrorLog)
+        .filter(ErrorLog.resolved.is_(False))
+        .order_by(desc(ErrorLog.id))
+        .limit(5)
+        .all()
+    )
 
     return {
         "database_ok": True,

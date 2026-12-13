@@ -423,6 +423,10 @@ def register_agent(
         is_active=True,
     )
     db.add(agent)
+    db.flush()
+    meta = dict(get_setting(db, "agent_runtime_meta", {}) or {})
+    if meta.pop(str(agent.id), None) is not None:
+        set_settings(db, {"agent_runtime_meta": meta})
     admin, _ = auth
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="print_agent_registered", detail={"name": agent.name})
     db.commit()
@@ -464,6 +468,9 @@ def delete_agent(
     if not agent:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="에이전트를 찾을 수 없습니다.")
     name = agent.name
+    meta = dict(get_setting(db, "agent_runtime_meta", {}) or {})
+    if meta.pop(str(agent.id), None) is not None:
+        set_settings(db, {"agent_runtime_meta": meta})
     db.delete(agent)
     admin, sess = auth
     sess.reauth_until = None

@@ -39,6 +39,14 @@ interface DashboardData {
     last_seen_at: string | null;
   } | null;
   unresolved_errors: number;
+  unresolved_error_items?: Array<{
+    id: number;
+    source: string;
+    code: string;
+    severity: string;
+    message: string;
+    created_at?: string | null;
+  }>;
   poll_ms?: number;
   server_time: string;
 }
@@ -173,11 +181,38 @@ export default function DashboardTab({ admin }: { admin: AdminUser }) {
       )}
 
       {data.unresolved_errors > 0 && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-900 text-sm font-medium flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-600" />
-            확인 필요한 미해결 오류가 {data.unresolved_errors}건 있습니다.
-          </span>
+        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-900 text-sm space-y-2">
+          <div className="font-semibold flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>확인 필요한 미해결 오류가 {data.unresolved_errors}건 있습니다.</span>
+          </div>
+          {data.unresolved_error_items && data.unresolved_error_items.length > 0 && (
+            <ul className="space-y-1 pl-6 text-xs text-red-800 list-disc">
+              {data.unresolved_error_items.map((item) => {
+                const srcLabel =
+                  item.source === "printer"
+                    ? "프린터"
+                    : item.source === "agent"
+                    ? "Print Agent"
+                    : item.source === "kiosk"
+                    ? "촬영 키오스크"
+                    : item.source;
+                const timeStr = item.created_at
+                  ? new Date(item.created_at.endsWith("Z") || item.created_at.includes("+") ? item.created_at : `${item.created_at}Z`).toLocaleString("ko-KR")
+                  : "";
+                return (
+                  <li key={item.id}>
+                    <span className="font-semibold">[{srcLabel} · {item.code}]</span>{" "}
+                    {item.message}
+                    {timeStr ? <span className="text-red-600/80 ml-1.5">({timeStr})</span> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="pl-6 text-[11px] text-red-700">
+            자세한 확인 및 해결/삭제 처리는 왼쪽 <strong>점검 · 설정 → 오류 관리</strong>에서 진행할 수 있습니다.
+          </p>
         </div>
       )}
 
