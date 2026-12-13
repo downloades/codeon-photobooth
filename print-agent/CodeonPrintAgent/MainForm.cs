@@ -27,6 +27,8 @@ public sealed class MainForm : Form
 
     private bool _pausedLocal;
     private bool _exiting;
+    private DateTime _lastHeartbeatLogUtc = DateTime.MinValue;
+    private bool? _lastHeartbeatOk;
 
     public MainForm(bool startMinimized)
     {
@@ -329,11 +331,18 @@ public sealed class MainForm : Form
             {
                 var nowStr = DateTime.Now.ToString("HH:mm:ss");
                 UpdateStatusLabels($"정상 연결 ({nowStr})", true, health);
-                _logger.Info($"서버 통신 (Heartbeat {res.StatusCode}) · 프린터: {printerLabel} ({health.PrinterStatus}) · 대기열: {(res.QueuePaused ? "일시정지" : "대기 중")}");
+                var nowUtc = DateTime.UtcNow;
+                if (_lastHeartbeatOk != true || (nowUtc - _lastHeartbeatLogUtc).TotalSeconds >= 60)
+                {
+                    _logger.Info($"서버 통신 중 (Heartbeat {res.StatusCode}) · 프린터: {printerLabel} ({health.PrinterStatus}) · 대기열: {(res.QueuePaused ? "일시정지" : "대기 중")}");
+                    _lastHeartbeatLogUtc = nowUtc;
+                }
+                _lastHeartbeatOk = true;
             }
             else
             {
                 UpdateStatusLabels("인증/연결 필요", false, health);
+                _lastHeartbeatOk = false;
                 if (res.StatusCode > 0)
                 {
                     _logger.Warn($"서버 통신 실패 (HTTP {res.StatusCode}) · {res.Error ?? "인증 또는 서버 응답 오류"}");
@@ -348,6 +357,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             UpdateStatusLabels("연결 끊김", false, health);
+            _lastHeartbeatOk = false;
             _logger.Warn($"서버 연결 오류: {ex.Message}");
             return false;
         }
