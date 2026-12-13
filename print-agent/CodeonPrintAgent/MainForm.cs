@@ -89,8 +89,13 @@ public sealed class MainForm : Form
         }
 
         _logger.Info("CODEON Print Agent 시작");
-        _ = RunHeartbeatLoopAsync(_cts.Token);
-        _ = RunPollLoopAsync(_cts.Token);
+        Shown += async (_, _) =>
+        {
+            var printers = await Task.Run(PrinterService.GetInstalledPrinters);
+            PopulatePrinters(printers);
+            _ = RunHeartbeatLoopAsync(_cts.Token);
+            _ = RunPollLoopAsync(_cts.Token);
+        };
     }
 
     private void BuildUi()
@@ -167,9 +172,14 @@ public sealed class MainForm : Form
 
     private void RefreshPrinters()
     {
+        PopulatePrinters(PrinterService.GetInstalledPrinters());
+    }
+
+    private void PopulatePrinters(List<string> printers)
+    {
         var cur = _cmbPrinter.SelectedItem?.ToString() ?? _cfg.SelectedPrinter;
         _cmbPrinter.Items.Clear();
-        foreach (var p in PrinterService.GetInstalledPrinters())
+        foreach (var p in printers)
         {
             _cmbPrinter.Items.Add(p);
         }
@@ -189,7 +199,6 @@ public sealed class MainForm : Form
     {
         _txtServerUrl.Text = _cfg.ServerUrl;
         _txtToken.Text = _cfg.GetToken();
-        RefreshPrinters();
         _txtPaperSize.Text = _cfg.PaperSizeName;
         _numOffsetX.Value = (decimal)_cfg.OffsetXMm;
         _numOffsetY.Value = (decimal)_cfg.OffsetYMm;
@@ -313,16 +322,15 @@ public sealed class MainForm : Form
         int backoffSec = 5;
         while (!ct.IsCancellationRequested)
         {
+            var health = await Task.Run(() => PrinterService.CheckPrinterHealth(_cfg.SelectedPrinter), ct);
             try
             {
-                var health = PrinterService.CheckPrinterHealth(_cfg.SelectedPrinter);
                 bool ok = await _api.SendHeartbeatAsync(_cfg, health, _pausedLocal, ct);
                 UpdateStatusLabels(ok ? "정상 연결" : "인증/연결 필요", ok, health);
                 backoffSec = 5;
             }
             catch (Exception)
             {
-                var health = PrinterService.CheckPrinterHealth(_cfg.SelectedPrinter);
                 UpdateStatusLabels($"연결 끊김 (재시도 {backoffSec}s)", false, health);
                 backoffSec = Math.Min(30, backoffSec * 2);
             }
