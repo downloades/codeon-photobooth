@@ -19,6 +19,7 @@ from app.core.security import generate_secure_token, hash_token, safe_join
 from app.models import (
     Admin,
     AdminSession,
+    ErrorLog,
     FinalPhoto,
     PrintAgent,
     PrintJob,
@@ -153,6 +154,11 @@ def agent_heartbeat(
             message=f"프린터 상태 변경: {payload.printer_status} ({payload.selected_printer or '미선택'})",
             severity="warning" if payload.printer_status == "disconnected" else "error",
         )
+    elif payload.printer_status in ("connected", "printing"):
+        db.query(ErrorLog).filter(
+            ErrorLog.source == "printer",
+            ErrorLog.resolved.is_(False),
+        ).update({"resolved": True, "resolved_at": now}, synchronize_session=False)
     db.commit()
     return {
         "ok": True,

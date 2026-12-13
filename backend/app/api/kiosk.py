@@ -42,7 +42,7 @@ from app.models import (
     Recipient,
     Ticket,
 )
-from app.services.audit_service import log_audit, log_error
+from app.services.audit_service import log_audit, log_error, resolve_errors
 from app.services.image_service import composite_four_cut, validate_and_save_capture
 from app.services.inventory_service import (
     confirm_reservation_for_order,
@@ -504,6 +504,7 @@ async def upload_capture_photo(
         log_error(db, source="upload", code="UPLOAD_INVALID", message=str(exc.detail), ticket_id=cs.ticket_id)
         db.commit()
         raise
+    resolve_errors(db, source="upload")
 
     existing = (
         db.query(CapturedPhoto)
@@ -652,6 +653,7 @@ def finalize_capture(
         log_error(db, source="composite", code="COMPOSITE_FAILED", message=f"이미지 합성 실패: {exc}", ticket_id=cs.ticket_id)
         db.commit()
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="사진 합성에 실패했습니다.")
+    resolve_errors(db, source="composite")
 
     existing = db.query(FinalPhoto).filter(FinalPhoto.ticket_id == cs.ticket_id).first()
     if existing:

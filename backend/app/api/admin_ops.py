@@ -38,7 +38,7 @@ from app.models import (
     Recipient,
     Ticket,
 )
-from app.services.audit_service import log_audit
+from app.services.audit_service import log_audit, reconcile_system_health
 from app.services.inventory_service import consume_printed_sheets, get_inventory_summary, release_reservation
 from app.services.print_readiness import get_equipment_readiness
 from app.services.settings_service import DEFAULT_SYSTEM_SETTINGS, apply_auto_close_if_due, get_all_settings, get_setting, set_settings
@@ -308,6 +308,7 @@ def admin_dashboard(
     )
     unclaimed_cnt = max(0, used_tickets - claimed_cnt)
 
+    reconcile_system_health(db)
     unresolved_errors = db.query(func.count(ErrorLog.id)).filter(ErrorLog.resolved.is_(False)).scalar() or 0
     unresolved_items = (
         db.query(ErrorLog)
@@ -824,6 +825,7 @@ def equipment_check(
     )
 
     inv = get_inventory_summary(db)
+    reconcile_system_health(db)
     unresolved_errors = db.query(func.count(ErrorLog.id)).filter(ErrorLog.resolved.is_(False)).scalar() or 0
     unresolved_items = (
         db.query(ErrorLog)
