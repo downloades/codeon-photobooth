@@ -4,6 +4,7 @@ import io
 import json
 import re
 import uuid
+from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
@@ -86,6 +87,91 @@ def _build_auto_thumbnail(bg_bytes: bytes, ov_bytes: Optional[bytes]) -> bytes:
     return out.getvalue()
 
 
+def _find_boxes_from_mask(mask: List[bool], mw: int, mh: int) -> Optional[List[Dict[str, int]]]:
+    visited = bytearray(mw * mh)
+    comps: List[Tuple[int, int, int, int, int]] = []
+    for start_idx in range(mw * mh):
+        if not mask[start_idx] or visited[start_idx]:
+            continue
+        q = deque([start_idx])
+        visited[start_idx] = 1
+        area = 0
+        min_x = mw
+        max_x = 0
+        min_y = mh
+        max_y = 0
+        while q:
+            idx = q.popleft()
+            y, x = divmod(idx, mw)
+            area += 1
+            if x < min_x:
+                min_x = x
+            if x > max_x:
+                max_x = x
+            if y < min_y:
+                min_y = y
+            if y > max_y:
+                max_y = y
+            if x > 0 and mask[idx - 1] and not visited[idx - 1]:
+                visited[idx - 1] = 1
+                q.append(idx - 1)
+            if x + 1 < mw and mask[idx + 1] and not visited[idx + 1]:
+                visited[idx + 1] = 1
+                q.append(idx + 1)
+            if y > 0 and mask[idx - mw] and not visited[idx - mw]:
+                visited[idx - mw] = 1
+                q.append(idx - mw)
+            if y + 1 < mh and mask[idx + mw] and not visited[idx + mw]:
+                visited[idx + mw] = 1
+                q.append(idx + mw)
+        bw = (max_x - min_x + 1) * 4
+        bh = (max_y - min_y + 1) * 4
+        if area >= 1500 and 200 <= bw <= 1050 and 200 <= bh <= 1250:
+            comps.append((area, min_x * 4, min_y * 4, bw, bh))
+    if len(comps) < 4:
+        return None
+    top4 = sorted(comps, key=lambda c: c[0], reverse=True)[:4]
+    by_y = sorted(top4, key=lambda c: c[2])
+    row1 = sorted(by_y[:2], key=lambda c: c[1])
+    row2 = sorted(by_y[2:], key=lambda c: c[1])
+    ordered = row1 + row2
+    return [
+        {
+            "x": max(0, min(1199, x)),
+            "y": max(0, min(1799, y)),
+            "w": max(50, min(1200 - max(0, x), w)),
+            "h": max(50, min(1800 - max(0, y), h)),
+        }
+        for _, x, y, w, h in ordered
+    ]
+
+
+def _detect_four_slots(bg_bytes: bytes, ov_bytes: Optional[bytes] = None) -> Optional[List[Dict[str, int]]]:
+    for raw in [ov_bytes, bg_bytes]:
+        if not raw:
+            continue
+        try:
+            with Image.open(io.BytesIO(raw)) as src:
+                rgba = src.convert("RGBA").resize((300, 450), Image.Resampling.NEAREST)
+                pixels = list(rgba.getdata())
+        except Exception:
+            continue
+        # 1) Transparent cutout slots
+        trans_mask = [p[3] < 128 for p in pixels]
+        res = _find_boxes_from_mask(trans_mask, 300, 450)
+        if res:
+            return res
+        # 2) Solid light-gray placeholder slots (like #CBD2DA)
+        gray_mask = [
+            p[3] >= 128 and 155 <= p[0] <= 232 and 155 <= p[1] <= 232 and 155 <= p[2] <= 232 and (max(p[0], p[1], p[2]) - min(p[0], p[1], p[2]) <= 24)
+            for p in pixels
+        ]
+        res = _find_boxes_from_mask(gray_mask, 300, 450)
+        if res:
+            return res
+    return None
+
+
 @router.post("")
 async def create_frame(
     name: str = Form(...),
@@ -119,6 +205,11 @@ async def create_frame(
         ov_bytes = await overlay_file.read()
         ov_name = f"{clean_slug}_overlay.png"
         safe_join(frames_dir, ov_name).write_bytes(ov_bytes)
+
+    if slots_json == json.dumps(DEFAULT_SLOTS):
+        detected = _detect_four_slots(bg_bytes, ov_bytes)
+        if detected:
+            parsed_slots = detected
 
     th_name = f"{clean_slug}_thumb.png"
     if thumb_file:
@@ -171,6 +262,38 @@ def update_frame(
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="frame_updated", target_id=str(f.id))
     db.commit()
     return {"ok": True}
+
+
+@router.post("/{frame_id}/auto-slots")
+def auto_detect_frame_slots(
+    frame_id: int,
+    auth: Tuple[Admin, AdminSession] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    f = db.query(Frame).filter(Frame.id == frame_id).first()
+    if not f:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임을 찾을 수 없습니다.")
+    frames_dir = get_settings().storage_path / "frames"
+    bg_path = safe_join(frames_dir, f.bg_filename)
+    if not bg_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="배경 프레임 파일이 없습니다.")
+    bg_bytes = bg_path.read_bytes()
+    ov_bytes = None
+    if f.overlay_filename:
+        ov_path = safe_join(frames_dir, f.overlay_filename)
+        if ov_path.exists():
+            ov_bytes = ov_path.read_bytes()
+    detected = _detect_four_slots(bg_bytes, ov_bytes)
+    if not detected:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="프레임 이미지에서 4개의 투명/회색 영역을 자동으로 찾지 못했습니다. X/Y/W/H를 직접 입력해 주세요.",
+        )
+    f.slots_json = json.dumps(detected)
+    admin, _ = auth
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="frame_auto_slots", target_id=str(f.id))
+    db.commit()
+    return {"ok": True, "slots": detected}
 
 
 @router.post("/{frame_id}/assets")

@@ -86,6 +86,22 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
     load();
   };
 
+  const handleAutoDetectSlots = async () => {
+    if (!editFrame) return;
+    try {
+      const res = await apiFetch<{ ok: boolean; slots: { x: number; y: number; w: number; h: number }[] }>(
+        `/api/admin/frames/${editFrame.id}/auto-slots`,
+        { method: "POST" },
+      );
+      setEditFrame({ ...editFrame, slots: res.slots });
+      setPreviewFrameId(editFrame.id);
+      toast("프레임의 4컷 영역을 자동으로 맞췄습니다.", "success");
+      load();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.detail : "자동 영역 감지에 실패했습니다.", "error");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <AdminSectionHeader
@@ -174,8 +190,11 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
               </div>
             ))}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setEditFrame(null)} className="px-3 py-1.5 border border-stone-300 rounded">취소</button>
+            <button type="button" onClick={handleAutoDetectSlots} className="px-3 py-1.5 border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded font-semibold">
+              영역 자동 맞추기
+            </button>
             <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded font-semibold">저장 및 미리보기</button>
           </div>
         </form>
