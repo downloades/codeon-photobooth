@@ -1,6 +1,6 @@
 using System.Drawing;
 using System.Drawing.Printing;
-using System.Printing;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32;
@@ -63,23 +63,118 @@ public static class PrinterService
 
         try
         {
-            using var server = new LocalPrintServer();
-            using var queue = server.GetPrintQueue(printerName);
-            queue.Refresh();
+            if (!TryGetPrinterState(printerName, out uint status, out uint attributes, out string? winErr))
+            {
+                return new PrinterHealth("unknown", "unknown", "unknown", $"프린터 상태 조회 실패: {winErr}");
+            }
 
-            if (queue.IsOffline) return new PrinterHealth("offline", "unknown", "unknown", "프린터가 오프라인 상태입니다.");
-            if (queue.IsOutOfPaper) return new PrinterHealth("error", "empty", "unknown", "용지가 부족합니다.");
-            if (queue.IsPaperJammed || queue.HasPaperProblem) return new PrinterHealth("error", "jam", "unknown", "용지 걸림 또는 용지 오류입니다.");
-            if (queue.IsTonerLow) return new PrinterHealth("connected", "ok", "low", "잉크/리본 부족 경고");
-            if (queue.IsInError) return new PrinterHealth("error", "unknown", "unknown", "프린터 오류 상태입니다.");
-            if (queue.IsPaused) return new PrinterHealth("paused", "unknown", "unknown", "프린터가 일시정지 상태입니다.");
-            if (queue.IsPrinting) return new PrinterHealth("printing", "ok", "ok", null);
+            const uint PRINTER_ATTRIBUTE_WORK_OFFLINE = 0x00000400;
+            const uint PRINTER_STATUS_PAUSED = 0x00000001;
+            const uint PRINTER_STATUS_ERROR = 0x00000002;
+            const uint PRINTER_STATUS_PAPER_JAM = 0x00000008;
+            const uint PRINTER_STATUS_PAPER_OUT = 0x00000010;
+            const uint PRINTER_STATUS_PAPER_PROBLEM = 0x00000040;
+            const uint PRINTER_STATUS_OFFLINE = 0x00000080;
+            const uint PRINTER_STATUS_PRINTING = 0x00000400;
+            const uint PRINTER_STATUS_TONER_LOW = 0x00020000;
+            const uint PRINTER_STATUS_NO_TONER = 0x00040000;
+            const uint PRINTER_STATUS_USER_INTERVENTION = 0x00100000;
+            const uint PRINTER_STATUS_DOOR_OPEN = 0x00400000;
+
+            if ((attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE) != 0 || (status & PRINTER_STATUS_OFFLINE) != 0)
+                return new PrinterHealth("offline", "unknown", "unknown", "프린터가 오프라인 상태입니다.");
+            if ((status & PRINTER_STATUS_PAPER_OUT) != 0)
+                return new PrinterHealth("error", "empty", "unknown", "용지가 부족합니다.");
+            if ((status & (PRINTER_STATUS_PAPER_JAM | PRINTER_STATUS_PAPER_PROBLEM)) != 0)
+                return new PrinterHealth("error", "jam", "unknown", "용지 걸림 또는 용지 오류입니다.");
+            if ((status & PRINTER_STATUS_NO_TONER) != 0)
+                return new PrinterHealth("error", "ok", "empty", "잉크/리본이 소진되었습니다.");
+            if ((status & PRINTER_STATUS_TONER_LOW) != 0)
+                return new PrinterHealth("connected", "ok", "low", "잉크/리본 부족 경고");
+            if ((status & (PRINTER_STATUS_ERROR | PRINTER_STATUS_DOOR_OPEN | PRINTER_STATUS_USER_INTERVENTION)) != 0)
+                return new PrinterHealth("error", "unknown", "unknown", "프린터 오류 상태입니다.");
+            if ((status & PRINTER_STATUS_PAUSED) != 0)
+                return new PrinterHealth("paused", "unknown", "unknown", "프린터가 일시정지 상태입니다.");
+            if ((status & PRINTER_STATUS_PRINTING) != 0)
+                return new PrinterHealth("printing", "ok", "ok", null);
 
             return new PrinterHealth("connected", "ok", "ok", null);
         }
         catch (Exception ex)
         {
             return new PrinterHealth("unknown", "unknown", "unknown", $"프린터 상태 조회 실패: {ex.Message}");
+        }
+    }
+
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool OpenPrinter(string pPrinterName, out IntPtr phPrinter, IntPtr pDefault);
+
+    [DllImport("winspool.drv", SetLastError = true)]
+    private static extern bool ClosePrinter(IntPtr hPrinter);
+
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetPrinter(IntPtr hPrinter, int level, IntPtr pPrinter, int cbBuf, out int pcbNeeded);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PRINTER_INFO_2_RAW
+    {
+        public IntPtr pServerName;
+        public IntPtr pPrinterName;
+        public IntPtr pShareName;
+        public IntPtr pPortName;
+        public IntPtr pDriverName;
+        public IntPtr pComment;
+        public IntPtr pLocation;
+        public IntPtr pDevMode;
+        public IntPtr pSepFile;
+        public IntPtr pPrintProcessor;
+        public IntPtr pDatatype;
+        public IntPtr pParameters;
+        public IntPtr pSecurityDescriptor;
+        public uint Attributes;
+        public uint Priority;
+        public uint DefaultPriority;
+        public uint StartTime;
+        public uint UntilTime;
+        public uint Status;
+        public uint cJobs;
+        public uint AveragePPM;
+    }
+
+    private static bool TryGetPrinterState(string printerName, out uint status, out uint attributes, out string? error)
+    {
+        status = 0;
+        attributes = 0;
+        error = null;
+        if (!OpenPrinter(printerName, out IntPtr hPrinter, IntPtr.Zero))
+        {
+            error = $"OpenPrinter 실패 (Win32 {Marshal.GetLastWin32Error()})";
+            return false;
+        }
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            GetPrinter(hPrinter, 2, IntPtr.Zero, 0, out int needed);
+            if (needed <= 0)
+            {
+                error = $"GetPrinter 크기 조회 실패 (Win32 {Marshal.GetLastWin32Error()})";
+                return false;
+            }
+            buffer = Marshal.AllocHGlobal(needed);
+            if (!GetPrinter(hPrinter, 2, buffer, needed, out _))
+            {
+                error = $"GetPrinter 실패 (Win32 {Marshal.GetLastWin32Error()})";
+                return false;
+            }
+            var info = Marshal.PtrToStructure<PRINTER_INFO_2_RAW>(buffer);
+            status = info.Status;
+            attributes = info.Attributes;
+            return true;
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            ClosePrinter(hPrinter);
         }
     }
 

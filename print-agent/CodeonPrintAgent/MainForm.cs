@@ -218,6 +218,7 @@ public sealed class MainForm : Form
         _cfg.AutoStartWindows = _chkAutoStart.Checked;
         _cfg.Save();
         _logger.Info($"설정 저장됨 (프린터: {_cfg.SelectedPrinter})");
+        _ = SendHeartbeatOnceAsync(_cts.Token);
         MessageBox.Show("설정이 저장되었습니다.", "CODEON Print Agent", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -317,21 +318,53 @@ public sealed class MainForm : Form
         }
     }
 
+    private async Task<bool> SendHeartbeatOnceAsync(CancellationToken ct)
+    {
+        var health = await Task.Run(() => PrinterService.CheckPrinterHealth(_cfg.SelectedPrinter), ct);
+        var printerLabel = _cfg.SelectedPrinter is { Length: > 0 } p ? p : "미선택";
+        try
+        {
+            var res = await _api.SendHeartbeatAsync(_cfg, health, _pausedLocal, ct);
+            if (res.Ok)
+            {
+                var nowStr = DateTime.Now.ToString("HH:mm:ss");
+                UpdateStatusLabels($"정상 연결 ({nowStr})", true, health);
+                _logger.Info($"서버 통신 (Heartbeat {res.StatusCode}) · 프린터: {printerLabel} ({health.PrinterStatus}) · 대기열: {(res.QueuePaused ? "일시정지" : "대기 중")}");
+            }
+            else
+            {
+                UpdateStatusLabels("인증/연결 필요", false, health);
+                if (res.StatusCode > 0)
+                {
+                    _logger.Warn($"서버 통신 실패 (HTTP {res.StatusCode}) · {res.Error ?? "인증 또는 서버 응답 오류"}");
+                }
+            }
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusLabels("연결 끊김", false, health);
+            _logger.Warn($"서버 연결 오류: {ex.Message}");
+            return false;
+        }
+    }
+
     private async Task RunHeartbeatLoopAsync(CancellationToken ct)
     {
         int backoffSec = 5;
         while (!ct.IsCancellationRequested)
         {
-            var health = await Task.Run(() => PrinterService.CheckPrinterHealth(_cfg.SelectedPrinter), ct);
-            try
+            bool reached = await SendHeartbeatOnceAsync(ct);
+            if (reached)
             {
-                bool ok = await _api.SendHeartbeatAsync(_cfg, health, _pausedLocal, ct);
-                UpdateStatusLabels(ok ? "정상 연결" : "인증/연결 필요", ok, health);
                 backoffSec = 5;
             }
-            catch (Exception)
+            else
             {
-                UpdateStatusLabels($"연결 끊김 (재시도 {backoffSec}s)", false, health);
                 backoffSec = Math.Min(30, backoffSec * 2);
             }
             await Task.Delay(TimeSpan.FromSeconds(backoffSec), ct).ContinueWith(_ => { });

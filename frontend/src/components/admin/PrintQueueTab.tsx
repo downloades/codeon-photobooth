@@ -309,15 +309,20 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
 
       {/* Print Agents */}
       <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold text-sm">연결된 Windows Print Agent</h3>
-            <a
-              href="/api/admin/agents/download?variant=self-contained"
-              className="px-2.5 py-1 rounded border border-stone-300 bg-stone-50 hover:bg-stone-100 text-xs font-semibold flex items-center gap-1"
-            >
-              <Download className="w-3.5 h-3.5" /> Windows 설치 파일 (.exe)
-            </a>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-bold text-sm">연결된 Windows Print Agent</h3>
+              <a
+                href="/api/admin/agents/download?variant=self-contained"
+                className="px-2.5 py-1 rounded border border-stone-300 bg-stone-50 hover:bg-stone-100 text-xs font-semibold flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" /> Windows 설치 파일 (.exe)
+              </a>
+            </div>
+            <p className="text-xs text-stone-500">
+              Print Agent는 최대 1대만 등록할 수 있습니다. 다른 기기로 변경하려면 기존 에이전트를 삭제한 뒤 등록해 주세요.
+            </p>
           </div>
           {admin.role === "super_admin" && (
             <form onSubmit={handleRegisterAgent} className="flex gap-2">
@@ -325,10 +330,15 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
                 type="text"
                 value={newAgentName}
                 onChange={(e) => setNewAgentName(e.target.value)}
-                placeholder="에이전트 이름"
-                className="px-3 py-1.5 border border-stone-300 rounded-lg text-xs"
+                disabled={agents.length >= 1}
+                placeholder={agents.length >= 1 ? "최대 1대 등록됨" : "에이전트 이름"}
+                className="px-3 py-1.5 border border-stone-300 rounded-lg text-xs disabled:bg-stone-100 disabled:text-stone-400"
               />
-              <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1">
+              <button
+                type="submit"
+                disabled={agents.length >= 1}
+                className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
                 <Plus className="w-3.5 h-3.5" /> 에이전트 등록
               </button>
             </form>

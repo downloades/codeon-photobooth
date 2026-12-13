@@ -59,6 +59,17 @@ public sealed class PolledUnit
     public string Status { get; set; } = "pending";
 }
 
+public sealed record HeartbeatResult(bool Ok, int StatusCode, bool QueuePaused, string? Error);
+
+public sealed class HeartbeatResponseDto
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("queue_paused")]
+    public bool QueuePaused { get; set; }
+}
+
 public sealed class ApiClient : IDisposable
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -109,10 +120,13 @@ public sealed class ApiClient : IDisposable
         return null;
     }
 
-    public async Task<bool> SendHeartbeatAsync(AgentConfig cfg, PrinterHealth health, bool pausedLocal, CancellationToken ct)
+    public async Task<HeartbeatResult> SendHeartbeatAsync(AgentConfig cfg, PrinterHealth health, bool pausedLocal, CancellationToken ct)
     {
         var token = cfg.GetToken();
-        if (string.IsNullOrWhiteSpace(cfg.ServerUrl) || string.IsNullOrWhiteSpace(token)) return false;
+        if (string.IsNullOrWhiteSpace(cfg.ServerUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return new HeartbeatResult(false, 0, false, "서버 주소 또는 인증 토큰이 비어 있습니다.");
+        }
 
         var publicIp = await GetPublicIpAsync(ct);
         var localIp = GetLocalIp();
@@ -136,7 +150,12 @@ public sealed class ApiClient : IDisposable
         });
 
         using var res = await _http.SendAsync(req, ct);
-        return res.IsSuccessStatusCode;
+        if (!res.IsSuccessStatusCode)
+        {
+            return new HeartbeatResult(false, (int)res.StatusCode, false, res.ReasonPhrase);
+        }
+        var dto = await res.Content.ReadFromJsonAsync<HeartbeatResponseDto>(cancellationToken: ct);
+        return new HeartbeatResult(true, (int)res.StatusCode, dto?.QueuePaused ?? false, null);
     }
 
     public async Task<PollResponse?> PollJobAsync(AgentConfig cfg, CancellationToken ct)

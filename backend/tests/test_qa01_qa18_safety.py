@@ -202,11 +202,30 @@ def test_7_2_multi_agent_exclusive_job_lock(client: TestClient):
     # Ensure clean queue
     client.post("/api/admin/test-cleanup", headers=hdr)
 
-    # Register two separate PCs (agents)
-    ag1 = client.post("/api/admin/agents", json={"name": "PC-A", "device_name": "PC-A"}, headers=hdr).json()
-    ag2 = client.post("/api/admin/agents", json={"name": "PC-B", "device_name": "PC-B"}, headers=hdr).json()
+    # Clean existing agents, then verify max-1 agent registration limit
+    from app.core.database import SessionLocal
+    from app.core.security import generate_secure_token, hash_token
+    from app.models import PrintAgent
+
+    with SessionLocal() as db:
+        db.query(PrintAgent).delete()
+        db.commit()
+
+    ag1_res = client.post("/api/admin/agents", json={"name": "PC-A", "device_name": "PC-A"}, headers=hdr)
+    assert ag1_res.status_code == 200
+    ag1 = ag1_res.json()
+
+    ag2_blocked = client.post("/api/admin/agents", json={"name": "PC-B", "device_name": "PC-B"}, headers=hdr)
+    assert ag2_blocked.status_code == 400
+
+    # Insert a second agent directly in DB to verify exclusive job lock under concurrent polling
+    raw_tok2 = generate_secure_token(32)
+    with SessionLocal() as db:
+        db.add(PrintAgent(name="PC-B", device_name="PC-B", token_hash=hash_token(raw_tok2), is_approved=True, is_active=True))
+        db.commit()
+
     h1 = {"Authorization": f"Bearer {ag1['agent_token']}"}
-    h2 = {"Authorization": f"Bearer {ag2['agent_token']}"}
+    h2 = {"Authorization": f"Bearer {raw_tok2}"}
 
     for h in (h1, h2):
         client.post("/api/agent/heartbeat", json={"status": "online", "selected_printer": "CP1500", "printer_status": "connected", "auto_print_enabled": True}, headers=h)

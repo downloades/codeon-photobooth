@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DB_PATH="/var/lib/codeon-photobooth/photobooth.db"
-STORAGE_DIR="/var/lib/codeon-photobooth/storage"
-BACKUP_DIR="/var/lib/codeon-photobooth/backups"
+DB_PATH="/home/ubuntu/codeon-photobooth/data/photobooth.db"
+STORAGE_DIR="/home/ubuntu/codeon-photobooth/data/storage"
+BACKUP_DIR="/home/ubuntu/codeon-photobooth/data/backups"
 TS=$(date +%Y%m%d_%H%M%S)
 
 mkdir -p "$BACKUP_DIR"

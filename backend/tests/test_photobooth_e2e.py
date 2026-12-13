@@ -173,7 +173,11 @@ def test_full_photobooth_lifecycle(client: TestClient):
     assert rv2.status_code == 200
     client.post("/api/kiosk/session/abort", headers={"X-Capture-Session": rv2.json()["session_token"]})
 
-    # 12. Register Print Agent & process job
+    # 12. Register Print Agent & process job (max 1 agent allowed)
+    from app.models import PrintAgent
+    with SessionLocal() as db:
+        db.query(PrintAgent).delete()
+        db.commit()
     rag = client.post("/api/admin/agents", json={"name": "PC-1", "device_name": "PC-1"}, headers=headers)
     assert rag.status_code == 200
     ag_token = rag.json()["agent_token"]

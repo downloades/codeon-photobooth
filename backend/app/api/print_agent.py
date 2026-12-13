@@ -409,6 +409,11 @@ def register_agent(
     auth: Tuple[Admin, AdminSession] = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
+    if db.query(PrintAgent).count() >= 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Print Agent는 최대 1대만 등록할 수 있습니다. 기존 에이전트를 삭제한 뒤 다시 등록해 주세요.",
+        )
     raw_token = generate_secure_token(32)
     agent = PrintAgent(
         name=payload.name.strip(),
