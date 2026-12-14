@@ -347,7 +347,7 @@ export default function ClaimAndRecordsTab({
                             onChange={(e) => setClaimCopies(Math.max(1, Math.min(detail.claim.deliverable_copies, Number(e.target.value) || 1)))}
                             className="w-20 px-3 py-2 border border-stone-300 rounded-lg text-sm"
                           />
-                          <button onClick={handleClaim} className="px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-semibold">
+                          <button onClick={handleClaim} className="px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-semibold shrink-0 whitespace-nowrap">
                             수령 처리 ({claimCopies}매)
                           </button>
                         </div>

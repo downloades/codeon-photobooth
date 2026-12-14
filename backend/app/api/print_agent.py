@@ -30,7 +30,7 @@ from app.models import (
 )
 from app.services.audit_service import ensure_active_error, log_audit, log_error, resolve_errors
 from app.services.image_service import generate_test_print_image
-from app.services.inventory_service import consume_printed_sheets
+from app.services.inventory_service import consume_printed_sheets, release_reservation
 from app.services.settings_service import get_all_settings, get_setting, set_settings
 
 router = APIRouter(tags=["print-agent"])
@@ -371,7 +371,7 @@ def agent_report_job(
         if payload.status in ("failed", "needs_check"):
             log_error(
                 db,
-                source="printer",
+                source="print",
                 severity="error" if payload.status == "failed" else "warning",
                 code=f"PRINT_{payload.status.upper()}",
                 message=payload.error_message or f"인화 작업 #{job.id} {payload.status}",
@@ -706,6 +706,7 @@ def retry_or_partial_reprint(
 
         if old_job.order.status in ("failed", "needs_check"):
             old_job.order.status = "queued"
+            resolve_errors(db, source="print")
 
         db.add(PrintJobEvent(job_id=new_job.id, event_type="reprint_created", message=f"부분/재인화 등록 ({copies}매): {payload.reason}"))
         log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="print_job_reprint", target_id=str(new_job.id), detail={"copies": copies, "reason": payload.reason})
@@ -734,6 +735,21 @@ def cancel_print_job(
             )
         job.status = "cancelled"
         job.completed_at = datetime.now(timezone.utc)
+        if job.order and job.order.status in ("queued", "preparing", "failed", "needs_check"):
+            other_active = (
+                db.query(PrintJob)
+                .filter(
+                    PrintJob.order_id == job.order_id,
+                    PrintJob.id != job.id,
+                    PrintJob.status.in_(["queued", "locked", "downloading", "printing", "needs_check", "paused"]),
+                )
+                .count()
+            )
+            if other_active == 0:
+                job.order.status = "cancelled"
+                job.order.completed_at = datetime.now(timezone.utc)
+                if job.order.ticket_id:
+                    release_reservation(db, job.order.ticket_id, note="인화 작업 취소 예약 반환")
         db.add(PrintJobEvent(job_id=job.id, event_type="cancelled", message=f"운영자({admin.username})가 대기 작업 취소"))
         log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="print_job_cancelled", target_id=str(job.id))
     return {"ok": True}
@@ -747,8 +763,8 @@ def clear_all_print_queue(
     admin, sess = auth
     sess.reauth_until = None
     now = datetime.now(timezone.utc)
-    active_job_statuses = ("queued", "locked", "downloading", "printing", "needs_check", "paused")
-    active_order_statuses = ("queued", "preparing", "printing", "needs_check", "paused")
+    active_job_statuses = ("queued", "locked", "downloading", "printing", "needs_check", "paused", "failed")
+    active_order_statuses = ("queued", "preparing", "printing", "needs_check", "paused", "failed")
     with immediate_tx(db):
         jobs = db.query(PrintJob).filter(PrintJob.status.in_(active_job_statuses)).all()
         for job in jobs:
@@ -760,6 +776,10 @@ def clear_all_print_queue(
         for order in orders:
             order.status = "cancelled"
             order.completed_at = now
+            if order.ticket_id:
+                release_reservation(db, order.ticket_id, note="대기열 전체 비우기 예약 반환")
+
+        resolve_errors(db, source="print")
 
         log_audit(
             db,

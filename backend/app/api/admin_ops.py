@@ -48,7 +48,7 @@ from app.models import (
     TicketBatch,
     TicketReissue,
 )
-from app.services.audit_service import log_audit, reconcile_system_health
+from app.services.audit_service import log_audit, reconcile_system_health, resolve_errors
 from app.services.bootstrap_service import ensure_bootstrap_data
 from app.services.inventory_service import consume_printed_sheets, get_inventory_summary, release_reservation
 from app.services.print_readiness import estimate_queue_wait_seconds, estimate_seconds_per_sheet, get_equipment_readiness
@@ -1154,6 +1154,8 @@ def cleanup_pre_event_tests(
             if remaining == 0:
                 db.delete(tb)
 
+        if db.query(PrintOrder).filter(PrintOrder.status.in_(["failed", "needs_check"])).count() == 0:
+            resolve_errors(db, source="print")
         log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="pre_event_test_cleanup", detail={"cleaned": cleaned_count, "deleted_tickets": len(test_tids)})
 
     # Remove captured & final photo files for deleted test tickets

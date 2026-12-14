@@ -755,6 +755,8 @@ def reissue_ticket(
         old.void_reason = f"재발급 ({payload.reason.strip()})"
         old.void_by_id = admin.id
         old.void_at = datetime.now(timezone.utc)
+        if not already_captured:
+            release_reservation(db, old.id, note="티켓 재발급 기존 예약 반환")
         db.add(new_t)
         db.flush()
 

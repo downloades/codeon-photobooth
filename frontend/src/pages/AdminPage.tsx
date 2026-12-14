@@ -262,7 +262,7 @@ export default function AdminPage() {
                 <button
                   key={String(k)}
                   onClick={() => setOpsSubTab(k as typeof opsSubTab)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold border ${
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold border whitespace-nowrap ${
                     opsSubTab === k
                       ? k === "reset"
                         ? "bg-red-700 text-white border-red-700"

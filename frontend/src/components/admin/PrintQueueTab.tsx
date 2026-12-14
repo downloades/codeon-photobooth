@@ -337,7 +337,7 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
               <button
                 type="submit"
                 disabled={agents.length >= 1}
-                className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Plus className="w-3.5 h-3.5" /> 에이전트 등록
               </button>

@@ -736,7 +736,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                       {t.claim.status === "claimed" ? "수령 완료" : t.claim.status === "partial" ? "부분 수령" : "미수령"}
                     </div>
                   </td>
-                  <td className="p-3 text-right space-x-1.5 text-xs">
+                  <td className="p-3 text-right space-x-1.5 text-xs whitespace-nowrap">
                     <button onClick={() => onSelectTicket(t.id)} className="px-2 py-1 border border-stone-300 rounded">상세</button>
                     {admin.role === "super_admin" && t.status !== "void" && (
                       <>
