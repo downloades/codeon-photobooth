@@ -40,7 +40,7 @@ from app.models import (
 )
 from app.services.audit_service import log_audit, reconcile_system_health
 from app.services.inventory_service import consume_printed_sheets, get_inventory_summary, release_reservation
-from app.services.print_readiness import get_equipment_readiness
+from app.services.print_readiness import estimate_queue_wait_seconds, estimate_seconds_per_sheet, get_equipment_readiness
 from app.services.settings_service import DEFAULT_SYSTEM_SETTINGS, apply_auto_close_if_due, get_all_settings, get_setting, set_settings
 
 router = APIRouter(tags=["admin-ops"])
@@ -127,15 +127,16 @@ def display_board_status(
 ):
     op_status = get_setting(db, "operation_status", "accepting")
     readiness = get_equipment_readiness(db)
-    sec_per_sheet = int(get_setting(db, "estimated_seconds_per_sheet", 41))
+    sec_per_sheet = estimate_seconds_per_sheet(db)
 
-    orders = (
+    show_test_orders = bool(get_setting(db, "display_show_test_orders", True))
+    orders_query = (
         db.query(PrintOrder)
         .options(joinedload(PrintOrder.ticket).joinedload(Ticket.claim_record))
-        .filter(PrintOrder.is_test.is_(False), PrintOrder.is_mock.is_(False))
-        .order_by(asc(PrintOrder.priority), asc(PrintOrder.id))
-        .all()
     )
+    if not show_test_orders:
+        orders_query = orders_query.filter(PrintOrder.is_test.is_(False), PrintOrder.is_mock.is_(False))
+    orders = orders_query.order_by(asc(PrintOrder.priority), asc(PrintOrder.id)).all()
 
     ready: List[str] = []
     printing: List[str] = []
@@ -175,6 +176,7 @@ def display_board_status(
         ready.append("TEST번")
 
     is_delayed = not readiness["print_ready"]
+    est_wait = None if is_delayed else estimate_queue_wait_seconds(db, pending_sheets)
     return {
         "operation_status": op_status,
         "queue_paused": readiness["queue_paused"],
@@ -185,7 +187,8 @@ def display_board_status(
         "printing": printing,
         "queued": queued,
         "pending_sheets": pending_sheets,
-        "estimated_wait_seconds": (pending_sheets * sec_per_sheet) if not is_delayed else None,
+        "sec_per_sheet": sec_per_sheet,
+        "estimated_wait_seconds": est_wait,
         "poll_ms": int(get_setting(db, "poll_display_ms", 1000)),
         "callout_seconds": int(get_setting(db, "display_callout_seconds", 5)),
         "voice_name": str(get_setting(db, "display_voice_name", "")),
@@ -878,6 +881,7 @@ def get_error_logs(
     _auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
+    reconcile_system_health(db)
     q = db.query(ErrorLog)
     if resolved is not None:
         q = q.filter(ErrorLog.resolved.is_(resolved))

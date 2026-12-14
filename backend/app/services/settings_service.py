@@ -61,6 +61,7 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "display_callout_seconds": 5,
     "display_ready_keep_minutes": 5,
     "display_hide_on_claim": True,
+    "display_show_test_orders": True,
     "display_voice_name": "",
     "ticket_front_offsets": {
         "4": {"x": 0.0, "y": 0.0},

@@ -171,6 +171,7 @@ export default function KioskPage() {
   const [capturingActive, setCapturingActive] = useState(false);
   const [currentSlot, setCurrentSlot] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [intervalCountdown, setIntervalCountdown] = useState<number | null>(null);
   const [flashOn, setFlashOn] = useState(false);
   const [capturedSlots, setCapturedSlots] = useState<number[]>([]);
   const [capturedPhotoUrls, setCapturedPhotoUrls] = useState<Record<number, string>>({});
@@ -616,23 +617,12 @@ export default function KioskPage() {
     }
     const vw = v.videoWidth;
     const vh = v.videoHeight;
-    // Target 3:4 portrait center-crop matching final 2x2 slot!
-    const targetRatio = 3 / 4;
-    let cropW = vw;
-    let cropH = vh;
-    if (vw / vh > targetRatio) {
-      cropW = Math.round(vh * targetRatio);
-    } else {
-      cropH = Math.round(vw / targetRatio);
-    }
-    const sx = Math.round((vw - cropW) / 2);
-    const sy = Math.round((vh - cropH) / 2);
 
     const canvas = document.createElement("canvas");
     const rot = camPrefs.rotation % 360;
     const swap = rot === 90 || rot === 270;
-    canvas.width = swap ? 1200 : 900;
-    canvas.height = swap ? 900 : 1200;
+    canvas.width = swap ? vh : vw;
+    canvas.height = swap ? vw : vh;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("캔버스 생성 실패");
@@ -641,7 +631,7 @@ export default function KioskPage() {
     ctx.translate(canvas.width / 2, canvas.height / 2);
     if (rot) ctx.rotate((rot * Math.PI) / 180);
     if (camPrefs.mirror) ctx.scale(-1, 1);
-    ctx.drawImage(v, sx, sy, cropW, cropH, -450, -600, 900, 1200);
+    ctx.drawImage(v, 0, 0, vw, vh, -vw / 2, -vh / 2, vw, vh);
     ctx.restore();
 
     return new Promise<Blob>((resolve, reject) => {
@@ -705,7 +695,11 @@ export default function KioskPage() {
         setCapturedSlots([...uploaded]);
 
         if (slot < totalShots && gapSec > 0) {
-          await new Promise((r) => setTimeout(r, gapSec * 1000));
+          for (let g = gapSec; g >= 1; g--) {
+            setIntervalCountdown(g);
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          setIntervalCountdown(null);
         }
       }
 
@@ -718,6 +712,7 @@ export default function KioskPage() {
     } finally {
       setCapturingActive(false);
       setCountdown(null);
+      setIntervalCountdown(null);
       wakeLock?.release().catch(() => {});
     }
   };
@@ -1150,10 +1145,14 @@ export default function KioskPage() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-[1fr_240px] gap-3 sm:gap-4 items-center">
+              <div
+                className={`grid gap-3 sm:gap-4 items-center ${
+                  isPortrait ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-[1fr_240px]"
+                }`}
+              >
                 <div
                   className={`relative bg-black rounded-xl overflow-hidden mx-auto w-full flex items-center justify-center ${
-                    isPortrait ? "aspect-[3/4] max-h-[52dvh]" : "aspect-[4/3] max-h-[58dvh]"
+                    isPortrait ? "aspect-[3/4] max-h-[56dvh]" : "aspect-video max-h-[60dvh]"
                   }`}
                 >
                   <video
@@ -1163,16 +1162,20 @@ export default function KioskPage() {
                     style={{
                       transform: `${camPrefs.mirror ? "scaleX(-1)" : ""} rotate(${camPrefs.rotation}deg)`,
                     }}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
-                  {/* 3:4 portrait crop guide */}
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                    <div className="h-[92%] aspect-[3/4] border-2 border-white/80 rounded-sm shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
-                  </div>
 
                   {countdown !== null && (
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                       <span className="text-7xl sm:text-8xl font-black text-white drop-shadow-lg">{countdown}</span>
+                    </div>
+                  )}
+
+                  {intervalCountdown !== null && (
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <div className="px-5 py-2.5 rounded-xl bg-black/70 text-white text-lg sm:text-xl font-bold shadow-lg">
+                        다음 컷 준비 중... ({intervalCountdown}초)
+                      </div>
                     </div>
                   )}
 
@@ -1182,7 +1185,11 @@ export default function KioskPage() {
                 <div className="space-y-3">
                   <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg space-y-2">
                     <div className="text-xs font-semibold text-stone-500">촬영 진행 ({capturedSlots.length}/{totalShots})</div>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-2 gap-1.5">
+                    <div
+                      className={`grid gap-1.5 ${
+                        isPortrait ? "grid-cols-3 sm:grid-cols-6" : "grid-cols-3 sm:grid-cols-2"
+                      }`}
+                    >
                       {Array.from({ length: totalShots }, (_, idx) => idx + 1).map((n) => (
                         <div
                           key={n}

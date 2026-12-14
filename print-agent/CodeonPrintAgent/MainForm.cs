@@ -361,7 +361,7 @@ public sealed class MainForm : Form
         while (!ct.IsCancellationRequested)
         {
             bool reached = await SendHeartbeatOnceAsync(ct);
-            backoffMs = reached ? 1000 : Math.Min(30000, backoffMs * 2);
+            backoffMs = reached ? 1000 : Math.Min(5000, backoffMs * 2);
             await Task.Delay(backoffMs, ct).ContinueWith(_ => { });
         }
     }
@@ -393,7 +393,7 @@ public sealed class MainForm : Form
             catch (Exception ex)
             {
                 _logger.Warn($"작업 조회 오류: {ex.Message}");
-                backoffMs = Math.Min(30000, backoffMs * 2);
+                backoffMs = Math.Min(5000, backoffMs * 2);
             }
             await Task.Delay(backoffMs, ct).ContinueWith(_ => { });
         }
@@ -431,8 +431,11 @@ public sealed class MainForm : Form
                 try
                 {
                     _unitStore.Mark(unit.UnitUid, "sent_to_spooler");
-                    PrinterService.PrintSingleCopy(_cfg.SelectedPrinter, localImg, _cfg, $"CODEON-{job.DisplayQueueNo}-{unit.UnitIndex}");
-                    var postHealth = PrinterService.CheckPrinterHealth(_cfg.SelectedPrinter);
+                    var imgPath = localImg;
+                    var printerName = _cfg.SelectedPrinter;
+                    var jobLabel = $"CODEON-{job.DisplayQueueNo}-{unit.UnitIndex}";
+                    await Task.Run(() => PrinterService.PrintSingleCopy(printerName, imgPath, _cfg, jobLabel), ct);
+                    var postHealth = await Task.Run(() => PrinterService.CheckPrinterHealth(printerName), ct);
                     if (postHealth.PrinterStatus is "disconnected" or "offline" or "error")
                     {
                         _unitStore.Mark(unit.UnitUid, "uncertain");

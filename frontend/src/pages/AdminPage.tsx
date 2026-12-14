@@ -46,6 +46,23 @@ export default function AdminPage() {
   const [opsSubTab, setOpsSubTab] = useState<"equipment" | "errors" | "logs" | "settings">("equipment");
   const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isCompact, setIsCompact] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth < 1024 || window.innerHeight >= window.innerWidth : false
+  );
+
+  useEffect(() => {
+    const updateLayout = () => {
+      const compact = window.innerWidth < 1024 || window.innerHeight >= window.innerWidth;
+      setIsCompact(compact);
+      if (!compact) setMobileMenuOpen(false);
+    };
+    window.addEventListener("resize", updateLayout);
+    window.addEventListener("orientationchange", updateLayout);
+    return () => {
+      window.removeEventListener("resize", updateLayout);
+      window.removeEventListener("orientationchange", updateLayout);
+    };
+  }, []);
 
   useEffect(() => {
     if (!sessionStorage.getItem(ADMIN_TAB_KEY)) {
@@ -130,29 +147,57 @@ export default function AdminPage() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col md:flex-row">
-      {/* Mobile Header */}
-      <header className="md:hidden bg-white border-b border-stone-200 px-4 py-3 flex items-center justify-between">
-        <button onClick={() => setMobileMenuOpen((v) => !v)} className="p-1.5 rounded border border-stone-200">
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
-        <span className="font-bold text-sm">CODEON 관리자</span>
-        <button onClick={handleLogout} className="p-1.5 text-stone-500">
-          <LogOut className="w-4 h-4" />
-        </button>
-      </header>
+  const activeMenuLabel = MENU_ITEMS.find((m) => m.key === activeTab)?.label ?? "CODEON 관리자";
 
-      {/* Sidebar */}
+  return (
+    <div className={`min-h-screen bg-stone-100 text-stone-900 flex ${isCompact ? "flex-col" : "flex-row"}`}>
+      {/* Compact / Portrait / Tablet Header with Hamburger (3-line) Menu */}
+      {isCompact && (
+        <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-4 py-3 flex items-center justify-between">
+          <button
+            type="button"
+            aria-label="메뉴 열기"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="p-2 rounded-lg border border-stone-200 hover:bg-stone-50"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <span className="font-bold text-sm truncate px-2">CODEON 관리자 · {activeMenuLabel}</span>
+          <button type="button" onClick={handleLogout} className="p-2 text-stone-500 hover:text-stone-900" title="로그아웃">
+            <LogOut className="w-4 h-4" />
+          </button>
+        </header>
+      )}
+
+      {/* Backdrop for compact drawer */}
+      {isCompact && mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/35"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar (fixed drawer on compact/portrait, static column on wide desktop) */}
       <aside
-        className={`${
-          mobileMenuOpen ? "block" : "hidden"
-        } md:block w-full md:w-60 bg-white border-r border-stone-200 shrink-0 flex flex-col justify-between`}
+        className={
+          isCompact
+            ? `fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-stone-200 flex flex-col justify-between overflow-y-auto shadow-xl transition-transform duration-200 ${
+                mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+              }`
+            : "w-60 bg-white border-r border-stone-200 shrink-0 flex flex-col justify-between"
+        }
       >
         <div className="p-4 space-y-5">
-          <div className="hidden md:block pb-3 border-b border-stone-100">
-            <p className="text-[11px] font-semibold tracking-wider text-stone-400">CODEON PHOTOBOOTH</p>
-            <h1 className="font-bold text-base mt-0.5">운영 관리 시스템</h1>
+          <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+            <div>
+              <p className="text-[11px] font-semibold tracking-wider text-stone-400">CODEON PHOTOBOOTH</p>
+              <h1 className="font-bold text-base mt-0.5">운영 관리 시스템</h1>
+            </div>
+            {isCompact && (
+              <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-1.5 rounded border border-stone-200">
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <nav className="space-y-1">
@@ -187,7 +232,7 @@ export default function AdminPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 md:p-8 overflow-x-hidden">
+      <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-8 overflow-x-auto overflow-y-auto">
         {activeTab === "dashboard" && <DashboardTab admin={admin} />}
         {activeTab === "tickets" && (
           <TicketsTab

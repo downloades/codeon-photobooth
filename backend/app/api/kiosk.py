@@ -50,7 +50,7 @@ from app.services.inventory_service import (
     release_reservation,
     reserve_initial_for_ticket,
 )
-from app.services.print_readiness import get_equipment_readiness
+from app.services.print_readiness import estimate_queue_wait_seconds, get_equipment_readiness
 from app.services.settings_service import apply_auto_close_if_due, get_all_settings, get_setting
 
 router = APIRouter(prefix="/api/kiosk", tags=["kiosk"])
@@ -67,14 +67,13 @@ def _compute_estimated_wait(db: Session, requested_copies: int = 1) -> Optional[
     readiness = get_equipment_readiness(db)
     if not readiness["print_ready"]:
         return None
-    sec_per_sheet = int(get_setting(db, "estimated_seconds_per_sheet", 41))
     pending_sheets = (
         db.query(func.coalesce(func.sum(PrintOrder.requested_copies - PrintOrder.confirmed_copies - PrintOrder.failed_copies), 0))
         .filter(PrintOrder.is_test.is_(False), PrintOrder.is_mock.is_(False), PrintOrder.status.in_(["queued", "preparing", "printing", "needs_check"]))
         .scalar()
         or 0
     )
-    return int(pending_sheets + requested_copies) * sec_per_sheet
+    return estimate_queue_wait_seconds(db, int(pending_sheets), requested_copies)
 
 
 class VerifyTicketRequest(BaseModel):

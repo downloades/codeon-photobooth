@@ -174,18 +174,35 @@ public sealed class ApiClient : IDisposable
     {
         var token = cfg.GetToken();
         var url = $"{cfg.ServerUrl.TrimEnd('/')}{job.ImageUrl}";
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        using var res = await _http.SendAsync(req, ct);
-        res.EnsureSuccessStatusCode();
-        var bytes = await res.Content.ReadAsByteArrayAsync(ct);
-
+        byte[] bytes = Array.Empty<byte>();
         string? expectedSha = job.ImageSha256;
-        if (string.IsNullOrWhiteSpace(expectedSha) && res.Headers.TryGetValues("X-Image-SHA256", out var vals))
+
+        Exception? lastErr = null;
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            expectedSha = vals.FirstOrDefault();
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                using var res = await _http.SendAsync(req, ct);
+                res.EnsureSuccessStatusCode();
+                bytes = await res.Content.ReadAsByteArrayAsync(ct);
+                if (string.IsNullOrWhiteSpace(expectedSha) && res.Headers.TryGetValues("X-Image-SHA256", out var vals))
+                {
+                    expectedSha = vals.FirstOrDefault();
+                }
+                lastErr = null;
+                break;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (attempt < 3)
+            {
+                lastErr = ex;
+                await Task.Delay(attempt * 500, ct);
+            }
         }
+        if (lastErr is not null) throw lastErr;
+
         if (!string.IsNullOrWhiteSpace(expectedSha))
         {
             var actualSha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -205,16 +222,28 @@ public sealed class ApiClient : IDisposable
     public async Task ReportJobAsync(AgentConfig cfg, int jobId, string status, string? errorMessage, List<object> units, CancellationToken ct)
     {
         var token = cfg.GetToken();
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{cfg.ServerUrl.TrimEnd('/')}/api/agent/jobs/{jobId}/report");
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        req.Content = JsonContent.Create(new
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            status,
-            error_message = errorMessage,
-            units,
-        });
-        using var res = await _http.SendAsync(req, ct);
-        res.EnsureSuccessStatusCode();
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"{cfg.ServerUrl.TrimEnd('/')}/api/agent/jobs/{jobId}/report");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                req.Content = JsonContent.Create(new
+                {
+                    status,
+                    error_message = errorMessage,
+                    units,
+                });
+                using var res = await _http.SendAsync(req, ct);
+                res.EnsureSuccessStatusCode();
+                return;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch when (attempt < 3)
+            {
+                await Task.Delay(attempt * 600, ct);
+            }
+        }
     }
 
     public void Dispose() => _http.Dispose();

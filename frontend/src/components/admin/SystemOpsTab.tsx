@@ -166,27 +166,31 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
           <h3 className="font-bold text-sm">프레임 영역(X/Y/W/H) 및 순서 편집</h3>
           <div className="flex gap-3">
             <input type="text" value={editFrame.name} onChange={(e) => setEditFrame({ ...editFrame, name: e.target.value })} className="px-2.5 py-1.5 border border-stone-300 rounded" />
-            <input type="number" value={editFrame.sort_order} onChange={(e) => setEditFrame({ ...editFrame, sort_order: Number(e.target.value) })} className="w-24 px-2.5 py-1.5 border border-stone-300 rounded" />
+            <input type="number" min={0} value={editFrame.sort_order} onChange={(e) => setEditFrame({ ...editFrame, sort_order: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} className="w-24 px-2.5 py-1.5 border border-stone-300 rounded" />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {editFrame.slots.map((s, idx) => (
               <div key={idx} className="flex items-center gap-1.5 p-2 bg-stone-50 rounded">
                 <span className="font-bold w-10">{idx + 1}컷</span>
-                {(["x", "y", "w", "h"] as const).map((k) => (
+                {(["x", "y", "w", "h"] as const).map((k) => {
+                  const minSlotVal = k === "w" || k === "h" ? 1 : 0;
+                  return (
                   <label key={k} className="flex items-center gap-1">
                     {k.toUpperCase()}
                     <input
                       type="number"
+                      min={minSlotVal}
                       value={s[k]}
                       onChange={(e) => {
                         const next = [...editFrame.slots];
-                        next[idx] = { ...next[idx], [k]: Number(e.target.value) };
+                        next[idx] = { ...next[idx], [k]: Math.max(minSlotVal, Math.floor(Number(e.target.value) || minSlotVal)) };
                         setEditFrame({ ...editFrame, slots: next });
                       }}
                       className="w-16 px-1.5 py-1 border border-stone-300 rounded bg-white"
                     />
                   </label>
-                ))}
+                  );
+                })}
               </div>
             ))}
           </div>
@@ -666,7 +670,7 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                 ["school_name", "학교명", "text", undefined],
                 ["club_name", "동아리명", "text", undefined],
                 ["countdown_seconds", "카운트다운(초)", "number", 1],
-                ["shot_interval_seconds", "컷 간 대기 시간(초)", "number", 0],
+                ["shot_interval_seconds", "다음 컷 자동 전환 대기(초, 1컷→2컷)", "number", 0],
                 ["capture_shot_count", "촬영 시도 횟수 (컷 수)", "number", 4],
                 ["max_retakes", "재촬영 허용 횟수 (0=미사용)", "number", 0],
                 ["max_print_copies", "최대 인화 매수", "number", 1],
@@ -757,6 +761,14 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                 onChange={(e) => setSettings((s) => (s ? { ...s, display_hide_on_claim: e.target.checked } : s))}
               />
               <span>수령 완료 시 전광판 즉시 제거</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.display_show_test_orders ?? true)}
+                onChange={(e) => setSettings((s) => (s ? { ...s, display_show_test_orders: e.target.checked } : s))}
+              />
+              <span>테스트·모의 인화 건도 전광판에 표시</span>
             </label>
           </div>
           <div className="pt-2 text-xs">

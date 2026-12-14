@@ -28,7 +28,7 @@ from app.models import (
     PrintOrder,
     Ticket,
 )
-from app.services.audit_service import log_audit, log_error
+from app.services.audit_service import ensure_active_error, log_audit, log_error, resolve_errors
 from app.services.image_service import generate_test_print_image
 from app.services.inventory_service import consume_printed_sheets
 from app.services.settings_service import get_all_settings, get_setting, set_settings
@@ -146,19 +146,16 @@ def agent_heartbeat(
             )
             log_audit(db, actor_type="system", actor_id=str(agent.id), action="print_queue_auto_resumed_paper")
 
-    if payload.printer_status in ("disconnected", "offline", "error") and prev_printer != payload.printer_status:
-        log_error(
+    if payload.printer_status in ("disconnected", "offline", "error"):
+        ensure_active_error(
             db,
             source="printer",
             code=f"PRINTER_{payload.printer_status.upper()}",
-            message=f"프린터 상태 변경: {payload.printer_status} ({payload.selected_printer or '미선택'})",
+            message=f"프린터 상태 이상: {payload.printer_status} ({payload.selected_printer or '미선택'})",
             severity="warning" if payload.printer_status == "disconnected" else "error",
         )
     elif payload.printer_status in ("connected", "printing"):
-        db.query(ErrorLog).filter(
-            ErrorLog.source == "printer",
-            ErrorLog.resolved.is_(False),
-        ).update({"resolved": True, "resolved_at": now}, synchronize_session=False)
+        resolve_errors(db, source="printer")
     db.commit()
     return {
         "ok": True,
@@ -183,6 +180,22 @@ def agent_poll_job(
         return {"job": None, "queue_paused": False, "printer_blocked": True}
 
     with immediate_tx(db):
+        # Recover stale locked jobs (locked > 45s without starting printing) so transient agent/network drops never swallow a job
+        stale_cutoff = datetime.now(timezone.utc) - timedelta(seconds=45)
+        stale_jobs = (
+            db.query(PrintJob)
+            .options(joinedload(PrintJob.order))
+            .filter(PrintJob.status == "locked", PrintJob.locked_at.is_not(None), PrintJob.locked_at < stale_cutoff)
+            .all()
+        )
+        for sj in stale_jobs:
+            sj.status = "queued"
+            sj.agent_id = None
+            sj.locked_at = None
+            if sj.order and sj.order.status == "preparing":
+                sj.order.status = "queued"
+            db.add(PrintJobEvent(job_id=sj.id, event_type="requeued", message="에이전트 응답 지연으로 자동 대기열 복구"))
+
         # Find next queued non-mock job ordered by PrintOrder.priority, PrintJob.id
         job = (
             db.query(PrintJob)

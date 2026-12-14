@@ -129,14 +129,14 @@ export default function InventoryTab({ admin }: { admin: AdminUser }) {
           <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
             <h3 className="font-bold text-sm">추가 입고</h3>
             <div className="flex gap-2">
-              <input type="number" min={1} value={restockQty} onChange={(e) => setRestockQty(Number(e.target.value))} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+              <input type="number" min={1} value={restockQty} onChange={(e) => setRestockQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
               <button onClick={handleRestock} className="px-4 py-2 bg-stone-900 text-white rounded-lg text-sm font-semibold shrink-0">입고</button>
             </div>
             <div className="pt-2 border-t border-stone-100 space-y-2">
               <div className="text-xs font-semibold text-stone-500">초기 수량 설정</div>
               <div className="flex gap-2 items-center text-xs">
                 <span>초기</span>
-                <input type="number" value={initQty} onChange={(e) => setInitQty(Number(e.target.value))} className="w-24 px-2 py-1 border border-stone-300 rounded" />
+                <input type="number" min={0} value={initQty} onChange={(e) => setInitQty(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="w-24 px-2 py-1 border border-stone-300 rounded" />
                 <button onClick={handleSaveSettings} className="px-2.5 py-1 bg-stone-800 text-white rounded">저장</button>
               </div>
             </div>
@@ -146,7 +146,7 @@ export default function InventoryTab({ admin }: { admin: AdminUser }) {
         <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
           <h3 className="font-bold text-sm">불량 및 폐기 기록</h3>
           <div className="flex gap-2">
-            <input type="number" min={1} value={defectiveQty} onChange={(e) => setDefectiveQty(Number(e.target.value))} className="w-20 px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+            <input type="number" min={1} value={defectiveQty} onChange={(e) => setDefectiveQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))} className="w-20 px-3 py-2 border border-stone-300 rounded-lg text-sm" />
             <input type="text" placeholder="사유 (용지 걸림 등)" value={defectiveNote} onChange={(e) => setDefectiveNote(e.target.value)} className="flex-1 px-3 py-2 border border-stone-300 rounded-lg text-sm" />
           </div>
           <button onClick={handleDefective} className="w-full py-2 bg-red-700 text-white rounded-lg text-sm font-semibold">불량 차감 기록</button>

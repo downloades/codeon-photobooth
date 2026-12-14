@@ -13,6 +13,7 @@ interface DisplayData {
   printing: string[];
   queued: string[];
   pending_sheets: number;
+  sec_per_sheet?: number;
   estimated_wait_seconds: number | null;
   poll_ms?: number;
   callout_seconds?: number;
@@ -234,22 +235,25 @@ export default function DisplayBoardPage() {
           <p className="text-xs font-semibold tracking-widest text-stone-400">CODEON PHOTOBOOTH · 치동고등학교</p>
           <h1 className="text-3xl md:text-4xl font-bold tracking-tight mt-1">코드온 포토부스 인화 현황</h1>
         </div>
-        <div className="flex items-center gap-4">
-          {data?.is_delayed ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {data?.is_delayed && (
             <span className="px-4 py-2 rounded-lg bg-amber-950 border border-amber-700 text-amber-200 text-sm font-semibold">
               {data.delay_message || "인화가 지연되고 있어요. 안내는 운영진에게 문의해 주세요."}
             </span>
-          ) : (
-            data &&
-            data.estimated_wait_seconds !== null &&
-            data.queued.length + data.printing.length > 0 && (
-              <div className="flex items-center gap-2 px-4 py-2 bg-stone-900 border border-stone-800 rounded-lg text-sm">
-                <Clock className="w-4 h-4 text-stone-400" />
-                <span className="text-stone-400">예상 대기</span>
-                <span className="font-bold text-white">{formatSecondsKo(data.estimated_wait_seconds)}</span>
-              </div>
-            )
           )}
+          <div className="flex items-center gap-2 px-4 py-2 bg-stone-900 border border-stone-800 rounded-lg text-sm">
+            <Clock className="w-4 h-4 text-emerald-400" />
+            <span className="text-stone-400">예상 대기</span>
+            <span className="font-bold text-white">
+              {!data
+                ? "-"
+                : data.is_delayed
+                ? "인화 지연 (확인 중)"
+                : data.pending_sheets > 0 && data.estimated_wait_seconds !== null && data.estimated_wait_seconds > 0
+                ? `${formatSecondsKo(data.estimated_wait_seconds)} (${data.pending_sheets}장)`
+                : "0분 (바로 인화)"}
+            </span>
+          </div>
           <div className="text-right text-xs text-stone-400">
             <div className="flex items-center gap-1.5 justify-end">
               {error ? <WifiOff className="w-3.5 h-3.5 text-amber-400" /> : <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />}

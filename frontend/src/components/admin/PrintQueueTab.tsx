@@ -544,7 +544,11 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
                   min={0}
                   max={Math.max(0, confirmModal.job.copies_requested - confirmModal.job.copies_confirmed)}
                   value={confirmModal.addConfirmed}
-                  onChange={(e) => setConfirmModal({ ...confirmModal, addConfirmed: Number(e.target.value) })}
+                  onChange={(e) => {
+                    const maxC = Math.max(0, confirmModal.job.copies_requested - confirmModal.job.copies_confirmed);
+                    const val = Math.max(0, Math.min(maxC, Math.floor(Number(e.target.value) || 0)));
+                    setConfirmModal({ ...confirmModal, addConfirmed: val });
+                  }}
                   className="w-full px-3 py-2 border border-stone-300 rounded-lg"
                 />
               </label>
@@ -555,7 +559,10 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
                   min={0}
                   max={20}
                   value={confirmModal.defective}
-                  onChange={(e) => setConfirmModal({ ...confirmModal, defective: Number(e.target.value) })}
+                  onChange={(e) => {
+                    const val = Math.max(0, Math.min(20, Math.floor(Number(e.target.value) || 0)));
+                    setConfirmModal({ ...confirmModal, defective: val });
+                  }}
                   className="w-full px-3 py-2 border border-stone-300 rounded-lg"
                 />
               </label>

@@ -29,6 +29,7 @@ from app.models import (
     Admin,
     AdminNote,
     AdminSession,
+    CapturedPhoto,
     CaptureSession,
     ClaimRecord,
     ContactRecord,
@@ -791,7 +792,8 @@ def reissue_ticket(
 def _cleanup_ticket_files_and_delete(db: Session, t: Ticket, storage: Path) -> None:
     """Remove all captured/final files on disk for a ticket and delete its DB row."""
     if t.capture_session:
-        for photo in list(t.capture_session.photos or []):
+        photos = db.query(CapturedPhoto).filter(CapturedPhoto.session_id == t.capture_session.id).all()
+        for photo in photos:
             if photo.file_path:
                 try:
                     safe_join(storage, photo.file_path).unlink(missing_ok=True)
