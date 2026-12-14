@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Eye, Flag, Lock, PhoneCall, Search } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
@@ -21,6 +21,9 @@ export default function ClaimAndRecordsTab({
 }) {
   const { toast, webPrompt } = useFeedback();
   const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "claimable" | "printing" | "claimed" | "capturing" | "pending" | "flagged"
+  >("all");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [results, setResults] = useState<TicketRow[]>([]);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -141,6 +144,47 @@ export default function ClaimAndRecordsTab({
     loadDetail(detail.id);
   };
 
+  const matchesFilter = useCallback(
+    (r: TicketRow, f: typeof statusFilter) => {
+      if (f === "all") return true;
+      if (f === "claimable") return r.claim.deliverable_copies > 0 && r.claim.status !== "claimed";
+      if (f === "claimed") return r.claim.status === "claimed";
+      if (f === "printing") {
+        return Boolean(r.print_order && ["queued", "preparing", "printing"].includes(r.print_order.status));
+      }
+      if (f === "capturing") return r.capture_status === "in_progress";
+      if (f === "pending") return r.capture_status === "pending" && r.status === "normal";
+      if (f === "flagged") {
+        return Boolean(
+          r.is_important ||
+            r.is_lost ||
+            r.has_error ||
+            r.print_order?.status === "failed" ||
+            r.print_order?.status === "needs_check"
+        );
+      }
+      return true;
+    },
+    []
+  );
+
+  const filterCounts = useMemo(() => {
+    return {
+      all: results.length,
+      claimable: results.filter((r) => matchesFilter(r, "claimable")).length,
+      printing: results.filter((r) => matchesFilter(r, "printing")).length,
+      claimed: results.filter((r) => matchesFilter(r, "claimed")).length,
+      capturing: results.filter((r) => matchesFilter(r, "capturing")).length,
+      pending: results.filter((r) => matchesFilter(r, "pending")).length,
+      flagged: results.filter((r) => matchesFilter(r, "flagged")).length,
+    };
+  }, [results, matchesFilter]);
+
+  const filteredResults = useMemo(
+    () => results.filter((r) => matchesFilter(r, statusFilter)),
+    [results, statusFilter, matchesFilter]
+  );
+
   return (
     <div className="space-y-6">
       <AdminSectionHeader
@@ -152,7 +196,23 @@ export default function ClaimAndRecordsTab({
       <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
       {/* Left: Fast Search */}
       <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3 h-fit">
-        <h2 className="font-bold text-base">수령 및 촬영 검색</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-bold text-base shrink-0">수령 및 촬영 검색</h2>
+          <select
+            aria-label="상태 필터"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="px-2.5 py-1.5 border border-stone-300 rounded-lg text-xs font-semibold bg-white text-stone-700"
+          >
+            <option value="all">전체 ({filterCounts.all})</option>
+            <option value="claimable">수령 가능 ({filterCounts.claimable})</option>
+            <option value="printing">인화 대기·중 ({filterCounts.printing})</option>
+            <option value="claimed">수령 완료 ({filterCounts.claimed})</option>
+            <option value="capturing">촬영 중 ({filterCounts.capturing})</option>
+            <option value="pending">미촬영 ({filterCounts.pending})</option>
+            <option value="flagged">중요·분실·오류 ({filterCounts.flagged})</option>
+          </select>
+        </div>
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
           <input
@@ -165,7 +225,7 @@ export default function ClaimAndRecordsTab({
           />
         </div>
         <div className="divide-y divide-stone-100 max-h-[65vh] overflow-y-auto">
-          {results.map((r) => (
+          {filteredResults.map((r) => (
             <button
               key={r.id}
               onClick={() => onSelectTicket(r.id)}
@@ -183,6 +243,9 @@ export default function ClaimAndRecordsTab({
               </div>
             </button>
           ))}
+          {filteredResults.length === 0 && (
+            <div className="p-6 text-center text-xs text-stone-400">해당 조건의 티켓이 없습니다.</div>
+          )}
         </div>
       </div>
 

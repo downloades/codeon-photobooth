@@ -19,26 +19,37 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import get_settings
 from app.core.database import get_db, immediate_tx
 from app.core.deps import get_current_admin, require_reauth, require_super_admin, verify_display_token
+from app.core.reset_lock import set_db_resetting
 from app.core.security import generate_secure_token, mask_name, mask_phone, mask_student_id, safe_join
 from app.models import (
     Admin,
     AdminNote,
     AdminSession,
     AuditLog,
+    CapturedPhoto,
     CaptureSession,
     ClaimRecord,
     ContactRecord,
     ErrorLog,
     FinalPhoto,
     Frame,
+    InventoryReservation,
     InventoryTransaction,
     PrintAgent,
     PrintInventory,
+    PrintJob,
+    PrintJobEvent,
+    PrintJobUnit,
     PrintOrder,
     Recipient,
+    RetiredIdentifier,
+    SystemSetting,
     Ticket,
+    TicketBatch,
+    TicketReissue,
 )
 from app.services.audit_service import log_audit, reconcile_system_health
+from app.services.bootstrap_service import ensure_bootstrap_data
 from app.services.inventory_service import consume_printed_sheets, get_inventory_summary, release_reservation
 from app.services.print_readiness import estimate_queue_wait_seconds, estimate_seconds_per_sheet, get_equipment_readiness
 from app.services.settings_service import DEFAULT_SYSTEM_SETTINGS, apply_auto_close_if_due, get_all_settings, get_setting, set_settings
@@ -1155,3 +1166,125 @@ def cleanup_pre_event_tests(
             final_file.unlink(missing_ok=True)
 
     return {"ok": True, "cancelled_jobs": cleaned_count, "deleted_tickets": len(test_tids)}
+
+
+class SystemResetRequest(BaseModel):
+    reset_all: bool = False
+    tickets: bool = False
+    print_queue: bool = False
+    inventory: bool = False
+    logs: bool = False
+    frames: bool = False
+    settings: bool = False
+
+
+@router.post("/api/admin/system/reset")
+def system_database_reset(
+    payload: SystemResetRequest,
+    auth: Tuple[Admin, AdminSession] = Depends(require_reauth),
+    db: Session = Depends(get_db),
+):
+    admin, _ = auth
+    do_tickets = payload.reset_all or payload.tickets
+    do_print_queue = payload.reset_all or payload.print_queue or do_tickets
+    do_inventory = payload.reset_all or payload.inventory
+    do_logs = payload.reset_all or payload.logs
+    do_frames = payload.reset_all or payload.frames
+    do_settings = payload.reset_all or payload.settings
+
+    if not any([do_tickets, do_print_queue, do_inventory, do_logs, do_frames, do_settings]):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="초기화할 항목을 하나 이상 선택해주세요.")
+
+    storage = get_settings().storage_path
+    set_db_resetting(True)
+    try:
+        with immediate_tx(db):
+            if do_print_queue:
+                db.query(PrintJobEvent).delete()
+                db.query(PrintJobUnit).delete()
+                db.query(PrintJob).delete()
+                db.query(ClaimRecord).delete()
+                db.query(PrintOrder).delete()
+
+            if do_tickets:
+                db.query(ErrorLog).update({ErrorLog.ticket_id: None, ErrorLog.job_id: None}, synchronize_session=False)
+                db.query(InventoryTransaction).update({InventoryTransaction.ticket_id: None}, synchronize_session=False)
+                db.query(FinalPhoto).delete()
+                db.query(CapturedPhoto).delete()
+                db.query(CaptureSession).delete()
+                db.query(Recipient).delete()
+                db.query(AdminNote).delete()
+                db.query(ContactRecord).delete()
+                db.query(InventoryReservation).delete()
+                db.query(TicketReissue).delete()
+                db.query(Ticket).delete()
+                db.query(TicketBatch).delete()
+                db.query(RetiredIdentifier).delete()
+
+            if do_inventory:
+                db.query(InventoryReservation).delete()
+                db.query(InventoryTransaction).delete()
+                inv = db.query(PrintInventory).filter(PrintInventory.id == 1).first()
+                if inv:
+                    inv.initial_quantity = 200
+                    inv.added_quantity = 0
+                    inv.emergency_reserve = 10
+                    inv.actual_used = 0
+                    inv.test_used = 0
+                    inv.defective_used = 0
+                    inv.low_warning_threshold = 50
+                    inv.critical_warning_threshold = 20
+                    inv.cartridge_replacements = 0
+                    inv.cartridge_capacity = 54
+                    inv.cartridge_used_since_replace = 0
+
+            if do_frames:
+                db.query(CaptureSession).update({CaptureSession.frame_id: None}, synchronize_session=False)
+                db.query(FinalPhoto).update({FinalPhoto.frame_id: None}, synchronize_session=False)
+                db.query(Frame).delete()
+
+            if do_settings:
+                db.query(SystemSetting).delete()
+
+            if do_logs:
+                db.query(ErrorLog).delete()
+                db.query(AuditLog).delete()
+
+            db.flush()
+
+        # File cleanup outside DB lock
+        if do_tickets:
+            for sub in ("captures", "finals"):
+                target_dir = storage / sub
+                if target_dir.exists():
+                    shutil.rmtree(target_dir, ignore_errors=True)
+                target_dir.mkdir(parents=True, exist_ok=True)
+
+        if do_frames:
+            frames_dir = storage / "frames"
+            if frames_dir.exists():
+                shutil.rmtree(frames_dir, ignore_errors=True)
+            frames_dir.mkdir(parents=True, exist_ok=True)
+
+        # Re-seed bootstrap defaults (default frame, default settings, inventory row)
+        ensure_bootstrap_data(db)
+        log_audit(
+            db,
+            actor_type=admin.role,
+            actor_id=str(admin.id),
+            action="system_database_reset",
+            detail={
+                "reset_all": payload.reset_all,
+                "tickets": do_tickets,
+                "print_queue": do_print_queue,
+                "inventory": do_inventory,
+                "logs": do_logs,
+                "frames": do_frames,
+                "settings": do_settings,
+            },
+        )
+        db.commit()
+    finally:
+        set_db_resetting(False)
+
+    return {"ok": True}

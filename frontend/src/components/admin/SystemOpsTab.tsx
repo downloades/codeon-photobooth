@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react";
-import { apiFetch, ApiError } from "../../api/client";
+import { apiFetch, ApiError, emitDbResetState } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
 import PasswordInput from "../ui/PasswordInput";
@@ -923,6 +923,169 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
+  const { toast, webConfirm, webPrompt } = useFeedback();
+  const [opts, setOpts] = useState({
+    reset_all: false,
+    tickets: false,
+    print_queue: false,
+    inventory: false,
+    logs: false,
+    frames: false,
+    settings: false,
+  });
+  const [busy, setBusy] = useState(false);
+
+  if (admin.role !== "super_admin") {
+    return (
+      <div className="bg-white border border-stone-200 rounded-xl p-6 text-sm text-stone-500">
+        시스템 초기화는 총괄 관리자만 실행할 수 있습니다.
+      </div>
+    );
+  }
+
+  const toggleAll = (checked: boolean) => {
+    setOpts({
+      reset_all: checked,
+      tickets: checked,
+      print_queue: checked,
+      inventory: checked,
+      logs: checked,
+      frames: checked,
+      settings: checked,
+    });
+  };
+
+  const toggleOne = (key: keyof Omit<typeof opts, "reset_all">, checked: boolean) => {
+    setOpts((prev) => {
+      const next = { ...prev, [key]: checked };
+      next.reset_all =
+        next.tickets && next.print_queue && next.inventory && next.logs && next.frames && next.settings;
+      return next;
+    });
+  };
+
+  const anySelected =
+    opts.reset_all || opts.tickets || opts.print_queue || opts.inventory || opts.logs || opts.frames || opts.settings;
+
+  const handleReset = async () => {
+    if (!anySelected || busy) return;
+    const labels: string[] = [];
+    if (opts.reset_all) {
+      labels.push("전체 데이터 (티켓·인화·재고·로그·프레임·설정)");
+    } else {
+      if (opts.tickets) labels.push("티켓 관리 및 촬영/합성 사진");
+      if (opts.print_queue) labels.push("인화 대기열·작업 이력");
+      if (opts.inventory) labels.push("소모품·재고");
+      if (opts.logs) labels.push("오류·활동 로그");
+      if (opts.frames) labels.push("프레임 (기본 프레임만 복구)");
+      if (opts.settings) labels.push("시스템 설정");
+    }
+
+    const ok = await webConfirm(
+      `다음 항목을 초기 상태로 영구 초기화합니다.\n\n• ${labels.join("\n• ")}\n\n초기화 진행 중에는 전체 서비스가 일시 중단되며 되돌릴 수 없습니다. 계속할까요?`,
+      "시스템 데이터베이스 초기화 확인"
+    );
+    if (!ok) return;
+
+    const pw = await webPrompt("초기화를 실행하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+    if (!pw) return;
+
+    setBusy(true);
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      emitDbResetState(true);
+      await apiFetch("/api/admin/system/reset", {
+        method: "POST",
+        body: JSON.stringify(opts),
+      });
+      toast("선택한 시스템 데이터가 초기 상태로 초기화되었습니다.", "success");
+      toggleAll(false);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "시스템 초기화 실패", "error");
+    } finally {
+      emitDbResetState(false);
+      setBusy(false);
+    }
+  };
+
+  const items: Array<{ key: keyof Omit<typeof opts, "reset_all">; title: string; desc: string }> = [
+    { key: "tickets", title: "티켓 관리 초기화", desc: "모든 티켓 배치·티켓·수령인·촬영 사진·최종 합성 사진·메모·연락 기록을 삭제합니다." },
+    { key: "print_queue", title: "인화 대기열·작업 이력 초기화", desc: "모든 인화 주문·작업·스풀러 단위·수령 기록을 삭제합니다." },
+    { key: "inventory", title: "소모품·재고 초기화", desc: "인화지 수량(초기 200매)·사용량·카트리지 기록·입출고 내역을 초기화합니다." },
+    { key: "logs", title: "오류·활동 로그 초기화", desc: "오류 관리 기록과 관리자 활동 감사 로그를 모두 삭제합니다." },
+    { key: "frames", title: "프레임 초기화", desc: "등록된 프레임과 이미지 파일을 정리하고 기본 프레임만 남깁니다." },
+    { key: "settings", title: "시스템 설정 초기화", desc: "행사명·촬영·전광판 등 모든 시스템 설정을 기본값으로 되돌립니다. (관리자 계정은 유지)" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <AdminSectionHeader
+        title="시스템 초기화"
+        description="행사 전후로 데이터를 전체 또는 항목별로 선택해 초기 상태로 되돌립니다. 초기화 중에는 전체 사이트가 잠깁니다."
+        lastUpdated={null}
+      />
+
+      <div className="bg-white border border-red-200 rounded-xl p-5 space-y-4">
+        <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 leading-relaxed">
+          <strong>주의:</strong> 초기화된 데이터와 촬영 사진 파일은 복구할 수 없습니다. 초기화가 진행되는 동안에는 키오스크·전광판·관리자 모든 화면이
+          흰색 잠금 화면으로 전환되어 다른 요청을 차단합니다.
+        </div>
+
+        {/* First checkbox: 전체 초기화 with clear spacing below */}
+        <div className="pb-4 mb-2 border-b border-stone-200">
+          <label className="flex items-start gap-3 p-3.5 rounded-lg border-2 border-stone-900 bg-stone-50 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 w-4 h-4 accent-stone-900"
+              checked={opts.reset_all}
+              onChange={(e) => toggleAll(e.target.checked)}
+            />
+            <div>
+              <div className="text-sm font-extrabold text-stone-900">전체 초기화 (모든 데이터 일괄 초기화)</div>
+              <div className="text-xs text-stone-600 mt-0.5">
+                아래 티켓 관리부터 시스템 설정까지 모든 항목을 한 번에 선택해 초기 상태로 되돌립니다. (관리자 계정은 유지)
+              </div>
+            </div>
+          </label>
+        </div>
+
+        {/* Individual checkboxes starting from 티켓 관리 */}
+        <div className="space-y-2.5">
+          {items.map((item) => (
+            <label
+              key={item.key}
+              className="flex items-start gap-3 p-3 rounded-lg border border-stone-200 hover:bg-stone-50 cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                className="mt-0.5 w-4 h-4 accent-stone-900"
+                checked={opts[item.key]}
+                onChange={(e) => toggleOne(item.key, e.target.checked)}
+              />
+              <div>
+                <div className="text-sm font-bold text-stone-800">{item.title}</div>
+                <div className="text-xs text-stone-500 mt-0.5">{item.desc}</div>
+              </div>
+            </label>
+          ))}
+        </div>
+
+        <div className="pt-2 flex justify-end">
+          <button
+            type="button"
+            disabled={!anySelected || busy}
+            onClick={handleReset}
+            className="px-5 py-2.5 bg-red-700 text-white rounded-lg text-sm font-bold hover:bg-red-800 disabled:opacity-40"
+          >
+            {busy ? "초기화 진행 중..." : "선택 항목 초기화 실행"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

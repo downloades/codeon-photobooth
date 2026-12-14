@@ -4,16 +4,34 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import admin_ops, auth, frames, kiosk, print_agent, tickets
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
+from app.core.reset_lock import is_db_resetting
 from app.services.bootstrap_service import ensure_bootstrap_data
+
+
+_RESET_BYPASS_PATHS = {
+    "/api/health",
+    "/api/system/reset-status",
+    "/api/admin/system/reset",
+}
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        if is_db_resetting() and request.url.path.startswith("/api/") and request.url.path not in _RESET_BYPASS_PATHS:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "현재 시스템 데이터베이스 초기화가 진행 중입니다. 잠시만 기다려주세요.",
+                    "resetting": True,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -61,7 +79,11 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "service": "codeon-photobooth"}
+        return {"status": "ok", "service": "codeon-photobooth", "resetting": is_db_resetting()}
+
+    @app.get("/api/system/reset-status")
+    def system_reset_status():
+        return {"resetting": is_db_resetting()}
 
     return app
 

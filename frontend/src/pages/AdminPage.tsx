@@ -19,7 +19,7 @@ import ClaimAndRecordsTab from "../components/admin/ClaimAndRecordsTab";
 import DashboardTab from "../components/admin/DashboardTab";
 import InventoryTab from "../components/admin/InventoryTab";
 import PrintQueueTab from "../components/admin/PrintQueueTab";
-import { EquipmentAndErrorsSubTab, FramesSubTab, SettingsAndStatsSubTab } from "../components/admin/SystemOpsTab";
+import { EquipmentAndErrorsSubTab, FramesSubTab, SettingsAndStatsSubTab, SystemResetSubTab } from "../components/admin/SystemOpsTab";
 import TicketsTab from "../components/admin/TicketsTab";
 
 type MenuKey = "dashboard" | "tickets" | "claim" | "print" | "inventory" | "frames" | "ops";
@@ -43,7 +43,7 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MenuKey>("dashboard");
-  const [opsSubTab, setOpsSubTab] = useState<"equipment" | "errors" | "logs" | "settings">("equipment");
+  const [opsSubTab, setOpsSubTab] = useState<"equipment" | "errors" | "logs" | "settings" | "reset">("equipment");
   const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCompact, setIsCompact] = useState<boolean>(() =>
@@ -257,12 +257,19 @@ export default function AdminPage() {
                 ["settings", "설정 · 통계 · 전광판 토큰", Settings],
                 ["errors", "오류 관리", ShieldCheck],
                 ["logs", "활동 로그 · 개인정보 파기", ShieldCheck],
+                ...(admin.role === "super_admin" ? [["reset", "초기화", ShieldCheck]] : []),
               ].map(([k, lbl]) => (
                 <button
                   key={String(k)}
                   onClick={() => setOpsSubTab(k as typeof opsSubTab)}
                   className={`px-3.5 py-2 rounded-lg text-xs font-semibold border ${
-                    opsSubTab === k ? "bg-stone-900 text-white border-stone-900" : "bg-white border-stone-300 text-stone-700"
+                    opsSubTab === k
+                      ? k === "reset"
+                        ? "bg-red-700 text-white border-red-700"
+                        : "bg-stone-900 text-white border-stone-900"
+                      : k === "reset"
+                      ? "bg-red-50 border-red-200 text-red-700 hover:bg-red-100"
+                      : "bg-white border-stone-300 text-stone-700"
                   }`}
                 >
                   {String(lbl)}
@@ -273,6 +280,7 @@ export default function AdminPage() {
             {opsSubTab === "errors" && <EquipmentAndErrorsSubTab mode="errors" />}
             {opsSubTab === "logs" && <EquipmentAndErrorsSubTab mode="logs" />}
             {opsSubTab === "settings" && <SettingsAndStatsSubTab admin={admin} />}
+            {opsSubTab === "reset" && <SystemResetSubTab admin={admin} />}
           </div>
         )}
       </main>

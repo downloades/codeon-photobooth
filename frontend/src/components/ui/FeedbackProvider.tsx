@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import PasswordInput from "./PasswordInput";
 
 type ToastType = "info" | "success" | "error";
@@ -46,6 +46,34 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   const [alertState, setAlertState] = useState<{ title: string; message: string; resolve: () => void } | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [promptState, setPromptState] = useState<PromptState | null>(null);
+  const [dbResetting, setDbResetting] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const ce = e as CustomEvent<{ resetting?: boolean }>;
+      setDbResetting(Boolean(ce.detail?.resetting));
+    };
+    window.addEventListener("codeon:db-reset", handler);
+    return () => window.removeEventListener("codeon:db-reset", handler);
+  }, []);
+
+  useEffect(() => {
+    if (!dbResetting) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch("/api/system/reset-status", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as { resetting?: boolean };
+          if (data.resetting === false) {
+            setDbResetting(false);
+          }
+        }
+      } catch {
+        // ignore while server is busy
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [dbResetting]);
 
   const toast = useCallback((message: string, type: ToastType = "info") => {
     const id = Date.now() + Math.random();
@@ -208,6 +236,22 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </form>
+        </div>,
+        document.body
+      )}
+
+      {/* Global Full-Screen White DB Reset Overlay */}
+      {dbResetting && createPortal(
+        <div className="fixed inset-0 w-screen h-dvh z-[9999] bg-white flex flex-col items-center justify-center p-6 text-center select-none">
+          <Loader2 className="w-12 h-12 text-stone-900 animate-spin mb-5" />
+          <h2 className="text-xl sm:text-2xl font-extrabold text-stone-900">
+            포토부스 시스템 데이터베이스 초기화 중입니다
+          </h2>
+          <p className="text-sm text-stone-500 mt-2 max-w-md leading-relaxed">
+            초기화가 완료될 때까지 페이지를 닫거나 이동하지 마세요.
+            <br />
+            초기화 진행 중에는 모든 서비스 이용이 일시 제한됩니다.
+          </p>
         </div>,
         document.body
       )}

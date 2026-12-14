@@ -13,6 +13,12 @@ export function setCsrfToken(token: string | null) {
   csrfToken = token;
 }
 
+export function emitDbResetState(resetting: boolean) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("codeon:db-reset", { detail: { resetting } }));
+  }
+}
+
 export async function apiFetch<T>(
   url: string,
   options: RequestInit & { captureSession?: string; displayToken?: string } = {}
@@ -42,6 +48,9 @@ export async function apiFetch<T>(
     try {
       const data = await res.json();
       if (data?.detail) detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      if (res.status === 503 && data?.resetting) {
+        emitDbResetState(true);
+      }
     } catch {
       // ignore
     }
