@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { apiFetch, ApiError, formatSecondsKo } from "../api/client";
 import { useFeedback } from "../components/ui/FeedbackProvider";
+import { validatePhone, validateRecipientName, validateStudentId } from "../utils/recipientValidation";
 
 type Step = "welcome" | "verify" | "recipient" | "frame" | "capture" | "select" | "review" | "copies" | "complete";
 
@@ -154,6 +155,11 @@ export default function KioskPage() {
   const [recPhone, setRecPhone] = useState("");
   const [consentAgreed, setConsentAgreed] = useState(false);
   const [recError, setRecError] = useState<string | null>(null);
+  const [recTouched, setRecTouched] = useState<{ name: boolean; studentId: boolean; phone: boolean }>({
+    name: false,
+    studentId: false,
+    phone: false,
+  });
 
   // Camera state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -593,9 +599,19 @@ export default function KioskPage() {
     }
   };
 
+  const recNameErr = validateRecipientName(recName);
+  const recStudentIdErr = validateStudentId(recStudentId);
+  const recPhoneErr = validatePhone(recPhone);
+  const recFormValid = !recNameErr && !recStudentIdErr && !recPhoneErr;
+
   const handleSaveRecipient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sessionToken) return;
+    setRecTouched({ name: true, studentId: true, phone: true });
+    if (!recFormValid) {
+      setRecError("입력 형식을 다시 확인해 주세요.");
+      return;
+    }
     setRecError(null);
     setBusy(true);
     try {
@@ -1099,9 +1115,13 @@ export default function KioskPage() {
                   required
                   value={recName}
                   onChange={(e) => setRecName(e.target.value.replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z\s]/g, ""))}
-                  placeholder="홍길동 (한글/영문)"
-                  className="w-full px-4 py-3 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900"
+                  onBlur={() => setRecTouched((t) => ({ ...t, name: true }))}
+                  placeholder="홍길동 (한글/영문 2~10자)"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none ${
+                    recTouched.name && recNameErr ? "border-red-500 focus:border-red-600" : "border-stone-300 focus:border-stone-900"
+                  }`}
                 />
+                {recTouched.name && recNameErr && <p className="text-xs text-red-600 mt-1">{recNameErr}</p>}
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-1.5">학번</label>
@@ -1109,12 +1129,16 @@ export default function KioskPage() {
                   type="text"
                   required
                   inputMode="numeric"
-                  pattern="\d*"
+                  maxLength={5}
                   value={recStudentId}
-                  onChange={(e) => setRecStudentId(e.target.value.replace(/\D/g, ""))}
-                  placeholder={statusData?.capture.student_id_hint || "예: 10305 (숫자만)"}
-                  className="w-full px-4 py-3 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900"
+                  onChange={(e) => setRecStudentId(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                  onBlur={() => setRecTouched((t) => ({ ...t, studentId: true }))}
+                  placeholder={statusData?.capture.student_id_hint || "예: 10305 (5자리 숫자)"}
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none ${
+                    recTouched.studentId && recStudentIdErr ? "border-red-500 focus:border-red-600" : "border-stone-300 focus:border-stone-900"
+                  }`}
                 />
+                {recTouched.studentId && recStudentIdErr && <p className="text-xs text-red-600 mt-1">{recStudentIdErr}</p>}
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-1.5">전화번호</label>
@@ -1124,9 +1148,13 @@ export default function KioskPage() {
                   inputMode="numeric"
                   value={recPhone}
                   onChange={(e) => setRecPhone(formatPhoneInput(e.target.value))}
+                  onBlur={() => setRecTouched((t) => ({ ...t, phone: true }))}
                   placeholder="010-0000-0000"
-                  className="w-full px-4 py-3 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none ${
+                    recTouched.phone && recPhoneErr ? "border-red-500 focus:border-red-600" : "border-stone-300 focus:border-stone-900"
+                  }`}
                 />
+                {recTouched.phone && recPhoneErr && <p className="text-xs text-red-600 mt-1">{recPhoneErr}</p>}
               </div>
             </div>
 

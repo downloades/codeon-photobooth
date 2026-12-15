@@ -30,8 +30,8 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "max_retakes": 0,  # 0 = no retake by default
     "auto_return_seconds": 25,
     "idle_timeout_seconds": 100,  # 0 = disabled
-    "student_id_regex": r"^\d{4,6}$",
-    "student_id_hint": "예: 10305 (학년·반·번호)",
+    "student_id_regex": r"^\d{5}$",
+    "student_id_hint": "예: 10305 (5자리 숫자)",
     # 인화 설정
     "default_print_copies": 1,
     "max_print_copies": 10,

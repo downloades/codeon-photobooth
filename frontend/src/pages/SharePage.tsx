@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, ArrowLeft, CalendarClock, Download, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import { apiFetch, ApiError } from "../api/client";
 import { useFeedback } from "../components/ui/FeedbackProvider";
+import { validatePhone, validateRecipientName, validateStudentId } from "../utils/recipientValidation";
 
 type ShareStep = "welcome" | "lookup" | "gallery";
 
@@ -78,12 +79,26 @@ export default function SharePage() {
   const [name, setName] = useState("");
   const [studentId, setStudentId] = useState("");
   const [phone, setPhone] = useState("");
+  const [touched, setTouched] = useState<{ name: boolean; studentId: boolean; phone: boolean }>({
+    name: false,
+    studentId: false,
+    phone: false,
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<SharePhotoItem[]>([]);
   const [zoomItem, setZoomItem] = useState<SharePhotoItem | null>(null);
   const [clientUuid] = useState<string>(() => getOrCreateClientUuid());
   const [savingAll, setSavingAll] = useState(false);
+  const [cooldownLeft, setCooldownLeft] = useState<number>(0);
+
+  useEffect(() => {
+    if (cooldownLeft <= 0) return;
+    const t = window.setInterval(() => {
+      setCooldownLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [cooldownLeft]);
 
   useEffect(() => {
     apiFetch<ShareInfo>("/api/share/info")
@@ -91,8 +106,18 @@ export default function SharePage() {
       .catch(() => {});
   }, []);
 
+  const nameErr = validateRecipientName(name);
+  const studentIdErr = validateStudentId(studentId);
+  const phoneErr = validatePhone(phone);
+  const formValid = !nameErr && !studentIdErr && !phoneErr;
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTouched({ name: true, studentId: true, phone: true });
+    if (!formValid || cooldownLeft > 0) {
+      if (!formValid) setError("입력 형식을 다시 확인해 주세요.");
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -123,7 +148,14 @@ export default function SharePage() {
       setItems(res.items);
       setStep("gallery");
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "사진 조회 중 오류가 발생했습니다.");
+      if (err instanceof ApiError && err.status === 429) {
+        const m = err.detail.match(/(\d+)초/);
+        const sec = m ? Number(m[1]) : 60;
+        setCooldownLeft(sec);
+        setError(null);
+      } else {
+        setError(err instanceof ApiError ? err.detail : "사진 조회 중 오류가 발생했습니다.");
+      }
     } finally {
       setBusy(false);
     }
@@ -163,13 +195,16 @@ export default function SharePage() {
 
   return (
     <div className="min-h-dvh bg-stone-100 text-stone-900 flex flex-col break-keep">
-      <header className="bg-white border-b border-stone-200 px-4 sm:px-6 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="font-bold tracking-tight text-sm sm:text-base truncate">
-            CODEON PHOTOBOOTH · {info?.school_name || "치동고등학교"} {info?.club_name || "코드온"}
-          </span>
+      <header className="bg-white border-b border-stone-200 px-5 py-3.5 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <img src="/icon.svg" alt="CODEON" className="w-8 h-8 rounded" />
+          <div>
+            <p className="text-xs font-semibold tracking-wider text-stone-500">CODEON PHOTOBOOTH</p>
+            <h1 className="text-sm font-bold text-stone-900">
+              {info?.school_name || "치동고등학교"} {info?.club_name || "코드온"} 포토부스
+            </h1>
+          </div>
         </div>
-        <span className="text-xs text-stone-500 font-medium shrink-0">사진 다운로드</span>
       </header>
 
       <main className="flex-1 flex items-start sm:items-center justify-center p-4 sm:p-6 overflow-y-auto">
@@ -253,32 +288,47 @@ export default function SharePage() {
                   type="text"
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="예: 홍길동"
-                  className="w-full px-4 py-3 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900"
+                  onChange={(e) => setName(e.target.value.replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z\s]/g, ""))}
+                  onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+                  placeholder="예: 홍길동 (한글/영문 2~10자)"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none ${
+                    touched.name && nameErr ? "border-red-500 focus:border-red-600" : "border-stone-300 focus:border-stone-900"
+                  }`}
                 />
+                {touched.name && nameErr && <p className="text-xs text-red-600 mt-1">{nameErr}</p>}
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-1.5">학번</label>
                 <input
                   type="text"
                   required
+                  inputMode="numeric"
+                  maxLength={5}
                   value={studentId}
-                  onChange={(e) => setStudentId(e.target.value)}
-                  placeholder="예: 10305"
-                  className="w-full px-4 py-3 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900"
+                  onChange={(e) => setStudentId(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                  onBlur={() => setTouched((t) => ({ ...t, studentId: true }))}
+                  placeholder="예: 10305 (5자리 숫자)"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none ${
+                    touched.studentId && studentIdErr ? "border-red-500 focus:border-red-600" : "border-stone-300 focus:border-stone-900"
+                  }`}
                 />
+                {touched.studentId && studentIdErr && <p className="text-xs text-red-600 mt-1">{studentIdErr}</p>}
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-1.5">전화번호</label>
                 <input
                   type="tel"
                   required
+                  inputMode="numeric"
                   value={phone}
                   onChange={(e) => setPhone(formatPhoneInput(e.target.value))}
+                  onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
                   placeholder="010-0000-0000"
-                  className="w-full px-4 py-3 border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none ${
+                    touched.phone && phoneErr ? "border-red-500 focus:border-red-600" : "border-stone-300 focus:border-stone-900"
+                  }`}
                 />
+                {touched.phone && phoneErr && <p className="text-xs text-red-600 mt-1">{phoneErr}</p>}
               </div>
             </div>
 
@@ -287,12 +337,19 @@ export default function SharePage() {
               <span>프레임이 적용된 최종 4컷 완성본만 조회되며, 보관 기한({retentionDays}일) 이후 자동 삭제됩니다.</span>
             </div>
 
+            {cooldownLeft > 0 && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm font-semibold flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 shrink-0" />
+                <span>조회 시도가 너무 많습니다. {cooldownLeft}초 후 다시 시도할 수 있습니다.</span>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || cooldownLeft > 0}
               className="w-full py-4 rounded-xl bg-stone-900 text-white font-bold text-lg hover:bg-stone-800 disabled:opacity-50"
             >
-              {busy ? "사진 조회 중..." : "내 사진 조회하기"}
+              {cooldownLeft > 0 ? `${cooldownLeft}초 후 다시 시도 가능` : busy ? "사진 조회 중..." : "내 사진 조회하기"}
             </button>
           </form>
         )}

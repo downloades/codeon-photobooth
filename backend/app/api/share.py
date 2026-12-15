@@ -4,7 +4,9 @@ import hashlib
 import hmac
 import re
 import time
+from collections import defaultdict
 from datetime import datetime, timezone
+from threading import Lock
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -20,6 +22,48 @@ from app.services.audit_service import log_audit
 from app.services.settings_service import get_all_settings
 
 router = APIRouter(prefix="/api/share", tags=["share"])
+
+_RATE_LOCK = Lock()
+_FAILED_ATTEMPTS: Dict[str, List[float]] = defaultdict(list)
+_BLOCKED_UNTIL: Dict[str, float] = {}
+_MAX_FAILS = 5
+_WINDOW_SEC = 60.0
+_COOLDOWN_SEC = 60.0
+
+
+def _rate_key(meta: Dict[str, Any]) -> str:
+    uuid_val = meta.get("client_uuid")
+    ip_val = meta.get("ip") or "unknown"
+    return f"uuid:{uuid_val}" if uuid_val else f"ip:{ip_val}"
+
+
+def _check_rate_limit(key: str) -> None:
+    now = time.time()
+    with _RATE_LOCK:
+        blocked = _BLOCKED_UNTIL.get(key, 0.0)
+        if blocked > now:
+            left = max(1, int(blocked - now) + 1)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"조회 시도가 너무 많습니다. {left}초 후 다시 시도해 주세요.",
+            )
+        if key in _BLOCKED_UNTIL and blocked <= now:
+            _BLOCKED_UNTIL.pop(key, None)
+
+
+def _record_lookup_result(key: str, success: bool) -> None:
+    now = time.time()
+    with _RATE_LOCK:
+        if success:
+            _FAILED_ATTEMPTS.pop(key, None)
+            _BLOCKED_UNTIL.pop(key, None)
+            return
+        recent = [ts for ts in _FAILED_ATTEMPTS.get(key, []) if now - ts <= _WINDOW_SEC]
+        recent.append(now)
+        _FAILED_ATTEMPTS[key] = recent
+        if len(recent) >= _MAX_FAILS:
+            _BLOCKED_UNTIL[key] = now + _COOLDOWN_SEC
+            _FAILED_ATTEMPTS.pop(key, None)
 
 
 class ShareLookupRequest(BaseModel):
@@ -83,6 +127,10 @@ def share_info(db: Session = Depends(get_db)):
 
 @router.post("/lookup")
 def share_lookup(payload: ShareLookupRequest, request: Request, db: Session = Depends(get_db)):
+    meta = _extract_client_meta(request, payload.client_uuid)
+    rkey = _rate_key(meta)
+    _check_rate_limit(rkey)
+
     name = payload.name.strip()
     student_id = payload.student_id.strip()
     phone_digits = _normalize_phone(payload.phone)
@@ -130,7 +178,7 @@ def share_lookup(payload: ShareLookupRequest, request: Request, db: Session = De
             }
         )
 
-    meta = _extract_client_meta(request, payload.client_uuid)
+    _record_lookup_result(rkey, success=(len(items) > 0 or expired_count > 0))
     log_audit(
         db,
         actor_type="public",
