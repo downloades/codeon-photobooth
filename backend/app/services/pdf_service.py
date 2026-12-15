@@ -319,16 +319,16 @@ def _draw_back_cell(
         c.setFont(font_bold, 10.0)
         c.drawRightString(x + w - pad - 3 * mm, y + pad + 3.2 * mm, f"{ticket.management_no}")
     else:
-        top_y = y + h - pad - 8.5 * mm
-        c.setFont(font_bold, 13.0 if not is_med else 10.5)
+        top_y = y + h - pad - (10.5 * mm if not is_med else 9.0 * mm)
+        c.setFont(font_bold, 12.2 if not is_med else 10.0)
         c.drawCentredString(cx, top_y, "포토부스 이용 안내")
 
-        step_font = 9.0 if not is_med else 7.3
-        line_gap = 5.2 * mm if not is_med else 3.8 * mm
+        step_font = 8.2 if not is_med else 6.8
+        line_gap = 5.0 * mm if not is_med else 3.6 * mm
         steps = [
             "01. 앞면의 QR을 스캔하거나 촬영 코드를 입력해 주세요.",
             "02. 대표 수령인 정보를 입력한 후 프레임을 선택해 주세요.",
-            "03. 네 컷을 찍어요. 한 번 다시 찍을 수 있어요.",
+            "03. 6컷을 찍은 뒤 마음에 드는 4컷을 골라 주세요.",
             "04. 인화 매수를 선택하고 대기번호를 확인해 주세요.",
         ]
         cur_y = top_y - (8.5 * mm if not is_med else 6.0 * mm)
@@ -337,12 +337,12 @@ def _draw_back_cell(
             c.drawString(x + pad + 4 * mm, cur_y, st)
             cur_y -= line_gap
 
-        cur_y -= 1.5 * mm
+        cur_y -= 2.0 * mm
         c.setStrokeColorRGB(0.8, 0.8, 0.82)
         c.line(x + pad + 4 * mm, cur_y, x + w - pad - 4 * mm, cur_y)
-        cur_y -= (6.0 * mm if not is_med else 4.3 * mm)
+        cur_y -= (6.5 * mm if not is_med else 4.5 * mm)
 
-        c.setFont(font_bold, 11.2 if not is_med else 8.8)
+        c.setFont(font_bold, 10.2 if not is_med else 8.2)
         c.drawCentredString(cx, cur_y, "이용 시 유의사항")
         cur_y -= (5.8 * mm if not is_med else 4.0 * mm)
 
@@ -352,10 +352,10 @@ def _draw_back_cell(
             "· 완성 사진은 photo.cdoeroom.cloud/share 에서 다운 가능",
             "· 문제가 발생하면 운영진에게 문의해 주세요.",
         ]
-        c.setFont(font_reg, 9.5 if not is_med else 7.4)
+        c.setFont(font_reg, 8.3 if not is_med else 6.8)
         for nt in notices:
             c.drawString(x + pad + 4.5 * mm, cur_y, nt)
-            cur_y -= (5.2 * mm if not is_med else 3.7 * mm)
+            cur_y -= (5.0 * mm if not is_med else 3.5 * mm)
 
         div_y = y + pad + (31 * mm if not is_med else 22 * mm)
         c.setStrokeColorRGB(0.8, 0.8, 0.82)
