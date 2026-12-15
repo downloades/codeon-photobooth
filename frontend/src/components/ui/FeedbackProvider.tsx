@@ -58,22 +58,25 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!dbResetting) return;
-    const timer = window.setInterval(async () => {
+    let active = true;
+    const checkResetStatus = async () => {
+      if (document.visibilityState !== "visible") return;
       try {
         const res = await fetch("/api/system/reset-status", { cache: "no-store" });
-        if (res.ok) {
-          const data = (await res.json()) as { resetting?: boolean };
-          if (data.resetting === false) {
-            setDbResetting(false);
-          }
-        }
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as { resetting?: boolean };
+        setDbResetting(Boolean(data.resetting));
       } catch {
         // ignore while server is busy
       }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [dbResetting]);
+    };
+    checkResetStatus();
+    const timer = window.setInterval(checkResetStatus, 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const toast = useCallback((message: string, type: ToastType = "info") => {
     const id = Date.now() + Math.random();

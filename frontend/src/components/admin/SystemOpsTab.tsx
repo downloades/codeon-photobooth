@@ -1015,7 +1015,7 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
 
   const items: Array<{ key: keyof Omit<typeof opts, "reset_all">; title: string; desc: string }> = [
     { key: "tickets", title: "티켓 관리 초기화", desc: "모든 티켓 배치·티켓·수령인·촬영 사진·최종 합성 사진·메모·연락 기록을 삭제합니다." },
-    { key: "print_queue", title: "인화 대기열·작업 이력 초기화", desc: "모든 인화 주문·작업·스풀러 단위·수령 기록을 삭제합니다." },
+    { key: "print_queue", title: "인화 대기열·작업 이력 초기화", desc: "모든 인화 주문·작업·스풀러 단위·수령 기록 및 등록된 인화 기기(프린트 에이전트)를 삭제·초기화합니다." },
     { key: "inventory", title: "소모품·재고 초기화", desc: "인화지 수량(초기 200매)·사용량·카트리지 기록·입출고 내역을 초기화합니다." },
     { key: "logs", title: "오류·활동 로그 초기화", desc: "오류 관리 기록과 관리자 활동 감사 로그를 모두 삭제합니다." },
     { key: "frames", title: "프레임 초기화", desc: "등록된 프레임과 이미지 파일을 정리하고 기본 프레임만 남깁니다." },

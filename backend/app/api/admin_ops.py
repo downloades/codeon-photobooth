@@ -1321,11 +1321,13 @@ def system_database_reset(
     try:
         with immediate_tx(db):
             if do_print_queue:
+                db.query(ErrorLog).update({ErrorLog.job_id: None, ErrorLog.agent_id: None}, synchronize_session=False)
                 db.query(PrintJobEvent).delete()
                 db.query(PrintJobUnit).delete()
                 db.query(PrintJob).delete()
                 db.query(ClaimRecord).delete()
                 db.query(PrintOrder).delete()
+                db.query(PrintAgent).delete()
 
             if do_tickets:
                 db.query(ErrorLog).update({ErrorLog.ticket_id: None, ErrorLog.job_id: None}, synchronize_session=False)
@@ -1376,7 +1378,7 @@ def system_database_reset(
             try:
                 seq_tables: List[str] = []
                 if do_print_queue:
-                    seq_tables.extend(["print_orders", "print_jobs", "print_job_units", "print_job_events", "claim_records"])
+                    seq_tables.extend(["print_orders", "print_jobs", "print_job_units", "print_job_events", "claim_records", "print_agents"])
                 if do_tickets:
                     seq_tables.extend([
                         "ticket_batches",

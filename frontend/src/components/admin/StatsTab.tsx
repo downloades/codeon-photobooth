@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Clock, Download, Frame as FrameIcon, QrCode } from "lucide-react";
+import { BarChart3, Clock, Download, Frame as FrameIcon, QrCode, RefreshCw } from "lucide-react";
 import { apiFetch } from "../../api/client";
 import AdminSectionHeader from "./AdminSectionHeader";
 
@@ -95,9 +95,10 @@ export default function StatsTab() {
               type="button"
               onClick={() => load(true)}
               disabled={refreshing}
-              className="px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-semibold hover:bg-stone-50 disabled:opacity-50"
+              className="px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-semibold hover:bg-stone-50 disabled:opacity-50 inline-flex items-center gap-1.5"
             >
-              {refreshing ? "갱신 중..." : "새로고침"}
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <span>{refreshing ? "갱신 중..." : "새로고침"}</span>
             </button>
           </div>
         }
