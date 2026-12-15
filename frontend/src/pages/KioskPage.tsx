@@ -9,6 +9,8 @@ import {
   Maximize2,
   Printer,
   QrCode,
+  RectangleHorizontal,
+  RectangleVertical,
   RefreshCw,
   RotateCw,
   ShieldCheck,
@@ -156,14 +158,21 @@ export default function KioskPage() {
   const streamRef = useRef<MediaStream | null>(null);
   const [camPermission, setCamPermission] = useState<"prompt" | "granted" | "denied">("prompt");
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
-  const [camPrefs, setCamPrefs] = useState<{ deviceId: string; mirror: boolean; rotation: number; width: number; height: number }>(() => {
+  const [camPrefs, setCamPrefs] = useState<{
+    deviceId: string;
+    mirror: boolean;
+    rotation: number;
+    width: number;
+    height: number;
+    shootOrientation?: "auto" | "portrait" | "landscape";
+  }>(() => {
     try {
       const saved = localStorage.getItem(CAM_PREFS_KEY);
       if (saved) return JSON.parse(saved);
     } catch {
       // ignore
     }
-    return { deviceId: "", mirror: true, rotation: 0, width: 1280, height: 720 };
+    return { deviceId: "", mirror: true, rotation: 0, width: 1280, height: 720, shootOrientation: "auto" };
   });
   const [camError, setCamError] = useState<string | null>(null);
 
@@ -315,14 +324,22 @@ export default function KioskPage() {
     }
   }, []);
 
+  const orientSetting = statusData?.capture.capture_orientation || "portrait";
+  const defaultPortrait = orientSetting === "portrait" ? isPortrait : orientSetting === "landscape" ? false : isPortrait;
+  const targetPortrait =
+    camPrefs.shootOrientation === "portrait"
+      ? true
+      : camPrefs.shootOrientation === "landscape"
+      ? false
+      : defaultPortrait;
+
   const startCamera = useCallback(
-    async (overrideDeviceId?: string) => {
+    async (overrideDeviceId?: string, overridePortrait?: boolean) => {
       setCamError(null);
       stopCamera();
       try {
         const targetId = overrideDeviceId ?? camPrefs.deviceId;
-        const orientSetting = statusData?.capture.capture_orientation || "portrait";
-        const usePortrait = orientSetting === "portrait" ? isPortrait : orientSetting === "landscape" ? false : isPortrait;
+        const usePortrait = overridePortrait ?? targetPortrait;
         const idealW = usePortrait ? 720 : 1280;
         const idealH = usePortrait ? 1280 : 720;
         const constraints: MediaStreamConstraints = {
@@ -357,7 +374,7 @@ export default function KioskPage() {
         setCamError(err instanceof Error ? `카메라를 시작할 수 없습니다: ${err.message}` : "카메라 권한이 필요합니다.");
       }
     },
-    [camPrefs.deviceId, isPortrait, statusData?.capture.capture_orientation, statusData?.capture.default_camera_facing, stopCamera]
+    [camPrefs.deviceId, targetPortrait, statusData?.capture.default_camera_facing, stopCamera]
   );
 
   // Start/stop camera automatically when needed
@@ -621,14 +638,31 @@ export default function KioskPage() {
     const canvas = document.createElement("canvas");
     const rot = camPrefs.rotation % 360;
     const swap = rot === 90 || rot === 270;
-    canvas.width = swap ? vh : vw;
-    canvas.height = swap ? vw : vh;
+    const srcW = swap ? vh : vw;
+    const srcH = swap ? vw : vh;
+    const targetRatio = targetPortrait ? 3 / 4 : 4 / 3;
+    const srcRatio = srcW / srcH;
+
+    let outW = srcW;
+    let outH = srcH;
+    if (Math.abs(srcRatio - targetRatio) > 0.01) {
+      if (srcRatio > targetRatio) {
+        outH = srcH;
+        outW = Math.round(srcH * targetRatio);
+      } else {
+        outW = srcW;
+        outH = Math.round(srcW / targetRatio);
+      }
+    }
+
+    canvas.width = outW;
+    canvas.height = outH;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("캔버스 생성 실패");
 
     ctx.save();
-    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.translate(outW / 2, outH / 2);
     if (rot) ctx.rotate((rot * Math.PI) / 180);
     if (camPrefs.mirror) ctx.scale(-1, 1);
     ctx.drawImage(v, 0, 0, vw, vh, -vw / 2, -vh / 2, vw, vh);
@@ -652,6 +686,8 @@ export default function KioskPage() {
   };
 
   const totalShots = statusData?.capture.capture_shot_count ?? ticketInfo?.capture_shot_count ?? 6;
+  const cdSec = statusData?.capture.countdown_seconds ?? 3;
+  const gapSec = statusData?.capture.shot_interval_seconds ?? 5;
 
   const runCaptureSequence = async () => {
     if (!sessionToken || capturingActive) return;
@@ -663,8 +699,6 @@ export default function KioskPage() {
         wakeLock = await (navigator as unknown as { wakeLock: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock.request("screen").catch(() => null);
       }
 
-      const cdSec = statusData?.capture.countdown_seconds ?? 5;
-      const gapSec = statusData?.capture.shot_interval_seconds ?? 2;
       const soundOn = statusData?.capture.sound_enabled ?? false;
       const uploaded: number[] = [];
 
@@ -879,10 +913,15 @@ export default function KioskPage() {
               </button>
             )}
 
-            <div className="pt-4 border-t border-stone-100 grid grid-cols-3 gap-4 text-xs text-stone-500">
-              <div>01. 티켓 인증</div>
-              <div>02. {totalShots}컷 촬영 · 4컷 선택</div>
-              <div>03. 자동 인화 및 수령</div>
+            <div className="pt-4 border-t border-stone-100 space-y-2">
+              <div className="grid grid-cols-3 gap-4 text-xs text-stone-500">
+                <div>01. 티켓 인증</div>
+                <div>02. {totalShots}컷 촬영 · 4컷 선택</div>
+                <div>03. 자동 인화 및 수령</div>
+              </div>
+              <p className="text-[11px] text-stone-400">
+                촬영 카운트다운 {cdSec}초 · 컷 사이 대기 {gapSec}초
+              </p>
             </div>
           </div>
         )}
@@ -1081,6 +1120,9 @@ export default function KioskPage() {
                   STEP 4 / 6 · {currentAttempt > 1 ? "재촬영" : "사진 촬영"}
                 </span>
                 <h2 className="text-lg sm:text-xl font-bold">{totalShots}컷 촬영 ({capturedSlots.length}/{totalShots} 완료)</h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  촬영 카운트다운 {cdSec}초 · 다음 컷 대기 {gapSec}초
+                </p>
               </div>
 
               {camPermission === "granted" && !capturingActive && (
@@ -1101,6 +1143,26 @@ export default function KioskPage() {
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextPortrait = !targetPortrait;
+                      setCamPrefs((p) => ({ ...p, shootOrientation: nextPortrait ? "portrait" : "landscape" }));
+                      startCamera(undefined, nextPortrait);
+                    }}
+                    className="min-h-[38px] px-2.5 py-1.5 border border-stone-300 rounded-lg flex items-center gap-1 whitespace-nowrap bg-stone-50 hover:bg-stone-100"
+                    title="촬영 방향 전환 (가로/세로)"
+                  >
+                    {targetPortrait ? (
+                      <>
+                        <RectangleVertical className="w-3.5 h-3.5 shrink-0" /> 세로 촬영
+                      </>
+                    ) : (
+                      <>
+                        <RectangleHorizontal className="w-3.5 h-3.5 shrink-0" /> 가로 촬영
+                      </>
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setCamPrefs((p) => ({ ...p, mirror: !p.mirror }))}
@@ -1152,7 +1214,7 @@ export default function KioskPage() {
               >
                 <div
                   className={`relative bg-black rounded-xl overflow-hidden mx-auto w-full flex items-center justify-center ${
-                    isPortrait ? "aspect-[3/4] max-h-[56dvh]" : "aspect-video max-h-[60dvh]"
+                    targetPortrait ? "aspect-[3/4] max-h-[56dvh]" : "aspect-[4/3] max-h-[60dvh]"
                   }`}
                 >
                   <video
@@ -1162,7 +1224,7 @@ export default function KioskPage() {
                     style={{
                       transform: `${camPrefs.mirror ? "scaleX(-1)" : ""} rotate(${camPrefs.rotation}deg)`,
                     }}
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover"
                   />
 
                   {countdown !== null && (

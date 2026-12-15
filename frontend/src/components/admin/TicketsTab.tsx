@@ -81,7 +81,9 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
       setLastUpdated(new Date());
       setBatches(bRes);
       setConfigs(cRes);
-      if (bRes.length > 0 && pdfBatchId === "") {
+      if (bRes.length === 0) {
+        if (pdfBatchId !== "") setPdfBatchId("");
+      } else if (pdfBatchId === "" || !bRes.some((b) => b.id === pdfBatchId)) {
         const preferred = bRes.find((b) => !b.is_test && b.quantity > 0) || bRes.find((b) => b.quantity > 0) || bRes[0];
         setPdfBatchId(preferred.id);
       }
@@ -398,12 +400,16 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
             {pdfScope === "batch" && (
               <div>
                 <label className="block text-xs font-semibold text-stone-500 mb-1">배치 선택</label>
-                <select value={pdfBatchId} onChange={(e) => setPdfBatchId(Number(e.target.value))} className="w-full px-3 py-2 border border-stone-300 rounded-lg">
-                  {batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      #{b.id} {b.name} ({b.quantity}매)
-                    </option>
-                  ))}
+                <select value={pdfBatchId} onChange={(e) => setPdfBatchId(e.target.value ? Number(e.target.value) : "")} className="w-full px-3 py-2 border border-stone-300 rounded-lg">
+                  {batches.length === 0 ? (
+                    <option value="">발급된 배치가 없습니다</option>
+                  ) : (
+                    batches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        #{b.id} {b.name} ({b.quantity}매)
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             )}

@@ -146,9 +146,27 @@ def _draw_front_cell(
 
     # Outer inner border
     pad = 3 * mm if is_compact else 4.5 * mm
+    inner_x = x + pad
+    inner_y = y + pad
+    inner_w = w - 2 * pad
+    inner_h = h - 2 * pad
+
+    # Subtle sky-blue header tint clipped inside the rounded border
+    header_h = (11.8 * mm) if is_compact else (14.5 * mm if is_med else 17.5 * mm)
+    clip_path = c.beginPath()
+    clip_path.roundRect(inner_x, inner_y, inner_w, inner_h, 2.5 * mm)
+    c.saveState()
+    c.clipPath(clip_path, stroke=0, fill=0)
+    c.setFillColorRGB(0.90, 0.96, 1.0)
+    c.rect(inner_x, inner_y + inner_h - header_h, inner_w, header_h, stroke=0, fill=1)
+    c.setStrokeColorRGB(0.78, 0.89, 0.97)
+    c.setLineWidth(0.5)
+    c.line(inner_x, inner_y + inner_h - header_h, inner_x + inner_w, inner_y + inner_h - header_h)
+    c.restoreState()
+
     c.setStrokeColorRGB(0.15, 0.15, 0.17)
     c.setLineWidth(0.9)
-    c.roundRect(x + pad, y + pad, w - 2 * pad, h - 2 * pad, 2.5 * mm, stroke=1, fill=0)
+    c.roundRect(inner_x, inner_y, inner_w, inner_h, 2.5 * mm, stroke=1, fill=0)
 
     if is_compact:
         # 10-up horizontal-friendly card layout
@@ -255,19 +273,19 @@ def _draw_back_cell(
 
     if is_compact:
         # 10-up back layout with ballpoint-pen write-in box for 공개 대기번호
-        c.setFont(font_bold, 8.0)
-        c.drawString(x + pad + 3 * mm, y + h - pad - 4.5 * mm, "포토부스 이용 안내")
-        c.setFont(font_reg, 6.2)
+        c.setFont(font_bold, 9.0)
+        c.drawString(x + pad + 3 * mm, y + h - pad - 4.8 * mm, "포토부스 이용 안내")
+        c.setFont(font_reg, 6.8)
         lines = [
             "01. 앞면 QR 스캔 또는 촬영 코드 입력",
             "02. 네 컷을 찍어요. 한 번 다시 찍을 수 있어요.",
             "03. 인화 매수를 선택하고 대기번호를 확인해 주세요.",
             "· 1팀 1매 사용 | 재사용 불가 | 수령 시 제시",
         ]
-        ly = y + h - pad - 8.8 * mm
+        ly = y + h - pad - 9.2 * mm
         for line in lines:
             c.drawString(x + pad + 3 * mm, ly, line)
-            ly -= 3.4 * mm
+            ly -= 3.5 * mm
 
         # Ballpoint-pen write-in box on right side (clear of management_no & cut lines)
         box_w = 24 * mm
@@ -277,29 +295,29 @@ def _draw_back_cell(
         c.setStrokeColorRGB(0.2, 0.2, 0.2)
         c.setLineWidth(0.7)
         c.roundRect(box_x, box_y, box_w, box_h, 1.5 * mm, stroke=1, fill=0)
-        c.setFont(font_reg, 6.0)
-        c.drawString(box_x + 1.8 * mm, box_y + box_h - 3.5 * mm, "공개 대기번호")
-        c.setFont(font_bold, 8.5)
+        c.setFont(font_reg, 6.5)
+        c.drawString(box_x + 1.8 * mm, box_y + box_h - 3.6 * mm, "공개 대기번호")
+        c.setFont(font_bold, 9.5)
         c.drawRightString(box_x + box_w - 2 * mm, box_y + 2.2 * mm, "번")
 
-        c.setFont(font_reg, 6.2)
+        c.setFont(font_reg, 6.8)
         c.drawString(x + pad + 3 * mm, y + pad + 3.2 * mm, "사진을 받을 때 실물 티켓을 보여주세요.")
-        c.setFont(font_bold, 9.0)
+        c.setFont(font_bold, 10.0)
         c.drawRightString(x + w - pad - 3 * mm, y + pad + 3.2 * mm, f"{ticket.management_no}")
     else:
-        top_y = y + h - pad - 7.5 * mm
-        c.setFont(font_bold, 11.0 if not is_med else 9.2)
+        top_y = y + h - pad - 8.5 * mm
+        c.setFont(font_bold, 13.0 if not is_med else 10.5)
         c.drawCentredString(cx, top_y, "포토부스 이용 안내")
 
-        step_font = 8.0 if not is_med else 6.8
-        line_gap = 4.4 * mm if not is_med else 3.5 * mm
+        step_font = 9.0 if not is_med else 7.3
+        line_gap = 5.2 * mm if not is_med else 3.8 * mm
         steps = [
             "01. 앞면의 QR을 스캔하거나 촬영 코드를 입력해 주세요.",
             "02. 대표 수령인 정보를 입력한 후 프레임을 선택해 주세요.",
             "03. 네 컷을 찍어요. 한 번 다시 찍을 수 있어요.",
             "04. 인화 매수를 선택하고 대기번호를 확인해 주세요.",
         ]
-        cur_y = top_y - (7.5 * mm if not is_med else 5.5 * mm)
+        cur_y = top_y - (8.5 * mm if not is_med else 6.0 * mm)
         c.setFont(font_reg, step_font)
         for st in steps:
             c.drawString(x + pad + 4 * mm, cur_y, st)
@@ -308,50 +326,50 @@ def _draw_back_cell(
         cur_y -= 1.5 * mm
         c.setStrokeColorRGB(0.8, 0.8, 0.82)
         c.line(x + pad + 4 * mm, cur_y, x + w - pad - 4 * mm, cur_y)
-        cur_y -= (5.0 * mm if not is_med else 4.0 * mm)
+        cur_y -= (6.0 * mm if not is_med else 4.3 * mm)
 
-        c.setFont(font_bold, 8.5 if not is_med else 7.2)
+        c.setFont(font_bold, 10.0 if not is_med else 8.2)
         c.drawCentredString(cx, cur_y, "이용 시 유의사항")
-        cur_y -= (4.5 * mm if not is_med else 3.5 * mm)
+        cur_y -= (5.2 * mm if not is_med else 3.8 * mm)
 
         notices = [
             "· 티켓 1장당 한 팀 이용 가능 (재사용 불가)",
             "· 사진을 받을 때 실물 티켓을 운영진에게 보여주세요.",
             "· 문제가 발생하면 운영진에게 문의해 주세요.",
         ]
-        c.setFont(font_reg, 7.6 if not is_med else 6.4)
+        c.setFont(font_reg, 8.8 if not is_med else 7.0)
         for nt in notices:
             c.drawString(x + pad + 5 * mm, cur_y, nt)
-            cur_y -= (3.8 * mm if not is_med else 3.0 * mm)
+            cur_y -= (4.6 * mm if not is_med else 3.4 * mm)
 
-        div_y = y + pad + (29 * mm if not is_med else 22 * mm)
+        div_y = y + pad + (31 * mm if not is_med else 22 * mm)
         c.setStrokeColorRGB(0.8, 0.8, 0.82)
         c.line(x + pad + 4 * mm, div_y, x + w - pad - 4 * mm, div_y)
 
         # Left: 티켓 관리번호 | Right: 공개 대기번호 필기 영역 (QA-11)
         left_cx = x + w * 0.30
-        c.setFont(font_reg, 7.0 if not is_med else 6.3)
+        c.setFont(font_reg, 8.2 if not is_med else 7.0)
         c.setFillColorRGB(0.35, 0.35, 0.4)
-        c.drawCentredString(left_cx, div_y - 4.5 * mm, "티켓 관리번호")
+        c.drawCentredString(left_cx, div_y - 5.0 * mm, "티켓 관리번호")
         c.setFillColorRGB(0, 0, 0)
-        c.setFont(font_bold, 11.5 if not is_med else 9.5)
-        c.drawCentredString(left_cx, div_y - 10.5 * mm, ticket.management_no)
+        c.setFont(font_bold, 13.5 if not is_med else 10.8)
+        c.drawCentredString(left_cx, div_y - 11.5 * mm, ticket.management_no)
 
         box_w = 34 * mm if not is_med else 28 * mm
-        box_h = 14 * mm if not is_med else 11 * mm
+        box_h = 14.5 * mm if not is_med else 11 * mm
         box_x = x + w - pad - box_w - 4 * mm
         box_y = div_y - box_h - 3 * mm
         c.setStrokeColorRGB(0.25, 0.25, 0.28)
         c.setLineWidth(0.8)
         c.roundRect(box_x, box_y, box_w, box_h, 2 * mm, stroke=1, fill=0)
-        c.setFont(font_reg, 6.8 if not is_med else 6.0)
-        c.drawString(box_x + 2.5 * mm, box_y + box_h - 4 * mm, "공개 대기번호 (운영진 기입)")
-        c.setFont(font_bold, 10 if not is_med else 8.5)
+        c.setFont(font_reg, 7.6 if not is_med else 6.6)
+        c.drawString(box_x + 2.5 * mm, box_y + box_h - 4.2 * mm, "공개 대기번호 (운영진 기입)")
+        c.setFont(font_bold, 11.5 if not is_med else 9.5)
         c.drawRightString(box_x + box_w - 3 * mm, box_y + 2.5 * mm, "번")
 
-        c.setFont(font_reg, 7.2)
+        c.setFont(font_reg, 8.2 if not is_med else 7.2)
         c.setFillColorRGB(0.4, 0.4, 0.45)
-        c.drawCentredString(cx, y + pad + 3.2 * mm, "운영 | 코드온")
+        c.drawCentredString(cx, y + pad + 3.5 * mm, "운영 | 코드온")
 
     c.restoreState()
 

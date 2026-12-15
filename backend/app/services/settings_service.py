@@ -20,8 +20,8 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "operation_status": "accepting",  # accepting | paused | closed
     "auto_close_time": "",  # HH:MM (KST), empty = disabled
     "auto_close_action": "closed",  # closed | paused
-    "countdown_seconds": 5,
-    "shot_interval_seconds": 2,
+    "countdown_seconds": 3,
+    "shot_interval_seconds": 5,
     "sound_enabled": True,
     "capture_orientation": "portrait",  # auto | portrait | landscape
     "default_camera_facing": "user",  # user | environment
@@ -29,7 +29,7 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "capture_shot_count": 6,  # total shots per session before selecting 4
     "max_retakes": 0,  # 0 = no retake by default
     "auto_return_seconds": 25,
-    "idle_timeout_seconds": 120,  # 0 = disabled
+    "idle_timeout_seconds": 100,  # 0 = disabled
     "student_id_regex": r"^\d{4,6}$",
     "student_id_hint": "예: 10305 (학년·반·번호)",
     # 인화 설정

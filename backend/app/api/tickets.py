@@ -163,6 +163,7 @@ def list_batches(
             "created_at": b.created_at.isoformat(),
         }
         for b in batches
+        if int(counts.get(b.id, 0)) > 0
     ]
 
 
