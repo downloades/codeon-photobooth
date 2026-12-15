@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Download, Eye, Flag, Lock, PhoneCall, Search } from "lucide-react";
+import { CheckCircle2, Download, Eye, Flag, Lock, PhoneCall, Search, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
@@ -152,11 +152,24 @@ export default function ClaimAndRecordsTab({
 
   const handleToggleFlag = async (flag: "is_important" | "is_lost") => {
     if (!detail) return;
-    await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
-      method: "PATCH",
-      body: JSON.stringify({ [flag]: !detail[flag] }),
-    });
-    loadDetail(detail.id);
+    try {
+      if (flag === "is_lost" && detail.is_lost) {
+        const pw = await webPrompt("티켓 분실 상태를 해제하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
+        if (!pw) return;
+        await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      }
+      await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
+        method: "PATCH",
+        body: JSON.stringify({ [flag]: !detail[flag] }),
+      });
+      if (flag === "is_lost") {
+        toast(!detail.is_lost ? "티켓 분실로 표시되었습니다." : "티켓 분실 상태가 해제되었습니다.", "success");
+      }
+      loadDetail(detail.id);
+      searchTickets();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "상태 변경 실패", "error");
+    }
   };
 
   const handleLogContact = async (e: React.FormEvent) => {
@@ -168,6 +181,36 @@ export default function ClaimAndRecordsTab({
     });
     setContactNote("");
     loadDetail(detail.id);
+  };
+
+  const handleDeleteContact = async (contactId: number) => {
+    if (!detail) return;
+    const pw = await webPrompt("연락 기록 삭제를 위해 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
+    if (!pw) return;
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      await apiFetch(`/api/admin/tickets/${detail.id}/contacts/${contactId}`, { method: "DELETE" });
+      toast("연락 기록이 삭제되었습니다.", "success");
+      loadDetail(detail.id);
+      searchTickets();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "연락 기록 삭제 실패", "error");
+    }
+  };
+
+  const handleDeleteNote = async (noteId: number) => {
+    if (!detail) return;
+    const pw = await webPrompt("운영진 메모 삭제를 위해 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
+    if (!pw) return;
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      await apiFetch(`/api/admin/tickets/${detail.id}/notes/${noteId}`, { method: "DELETE" });
+      toast("운영진 메모가 삭제되었습니다.", "success");
+      loadDetail(detail.id);
+      searchTickets();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "메모 삭제 실패", "error");
+    }
   };
 
   const matchesFilter = useCallback(
@@ -183,6 +226,7 @@ export default function ClaimAndRecordsTab({
       if (f === "flagged") {
         return Boolean(
           r.is_important ||
+            Boolean(r.has_important_note) ||
             r.is_lost ||
             r.has_error ||
             r.print_order?.status === "failed" ||
@@ -257,9 +301,21 @@ export default function ClaimAndRecordsTab({
               onClick={() => onSelectTicket(r.id)}
               className={`w-full text-left p-3 hover:bg-stone-50 transition ${detail?.id === r.id ? "bg-stone-100" : ""}`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm">{r.management_no}</span>
-                <span className="text-xs font-bold text-stone-700">{r.display_queue_no || "-"}</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-bold text-sm">{r.management_no}</span>
+                  {(r.is_important || r.has_important_note) && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold shrink-0">
+                      중요
+                    </span>
+                  )}
+                  {r.is_lost && (
+                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-bold shrink-0">
+                      분실
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs font-bold text-stone-700 shrink-0">{r.display_queue_no || "-"}</span>
               </div>
               <div className="text-xs text-stone-500 mt-0.5 flex justify-between">
                 <span>{r.recipient_masked ? `${r.recipient_masked.name} (${r.recipient_masked.student_id})` : "미촬영"}</span>
@@ -281,10 +337,15 @@ export default function ClaimAndRecordsTab({
           <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-2xl font-extrabold">{detail.management_no}</h3>
                   {detail.display_queue_no && (
                     <span className="px-2.5 py-0.5 rounded bg-stone-900 text-white text-sm font-bold">{detail.display_queue_no}</span>
+                  )}
+                  {detail.is_lost && (
+                    <span className="px-2.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-xs font-bold">
+                      분실 신고됨
+                    </span>
                   )}
                 </div>
                 <p className="text-xs text-stone-500 mt-1">촬영코드: {detail.capture_code} · 상태: {detail.status} · 촬영: {detail.capture_status}</p>
@@ -300,7 +361,7 @@ export default function ClaimAndRecordsTab({
                   onClick={() => handleToggleFlag("is_lost")}
                   className={`px-3 py-1.5 rounded border ${detail.is_lost ? "bg-red-100 border-red-400 text-red-900 font-semibold" : "border-stone-300"}`}
                 >
-                  티켓 분실
+                  {detail.is_lost ? "티켓 분실됨 (해제)" : "티켓 분실"}
                 </button>
               </div>
             </div>
@@ -422,26 +483,48 @@ export default function ClaimAndRecordsTab({
                     <button type="submit" className="px-3 py-1.5 bg-stone-800 text-white rounded text-xs">저장</button>
                   </div>
                   {detail.contacts.map((c) => (
-                    <div key={c.id} className="text-xs text-stone-600">
-                      [{c.contact_status}] {c.note} ({new Date(c.created_at).toLocaleString("ko-KR")})
+                    <div key={c.id} className="text-xs text-stone-600 flex items-center justify-between gap-2 py-1 border-b border-stone-100 last:border-0">
+                      <span className="min-w-0 break-all">
+                        [{c.contact_status}] {c.note} ({new Date(c.created_at).toLocaleString("ko-KR")})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteContact(c.id)}
+                        className="p-1 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded shrink-0"
+                        title="연락 기록 삭제"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   ))}
                 </form>
 
                 {/* Admin Notes */}
-                <form onSubmit={handleAddNote} className="p-4 border border-stone-200 rounded-lg space-y-2">
-                  <h4 className="font-bold text-sm">운영진 메모</h4>
+                <form onSubmit={handleAddNote} className="p-4 border border-stone-200 rounded-lg space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-bold text-sm">운영진 메모</h4>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded cursor-pointer">
+                      <input type="checkbox" checked={noteImportant} onChange={(e) => setNoteImportant(e.target.checked)} /> 중요 표시
+                    </label>
+                  </div>
                   <div className="flex gap-2">
                     <input type="text" value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="메모 입력..." className="flex-1 px-2.5 py-1.5 border border-stone-300 rounded text-xs" />
-                    <label className="flex items-center gap-1 text-xs">
-                      <input type="checkbox" checked={noteImportant} onChange={(e) => setNoteImportant(e.target.checked)} /> 중요
-                    </label>
-                    <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded text-xs">추가</button>
+                    <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded text-xs font-semibold shrink-0">추가</button>
                   </div>
                   {detail.notes.map((n) => (
-                    <div key={n.id} className="text-xs p-2 bg-stone-50 rounded">
-                      {n.is_important && <strong className="text-amber-700 mr-1">[중요]</strong>}
-                      {n.content}
+                    <div key={n.id} className="text-xs p-2 bg-stone-50 rounded flex items-center justify-between gap-2">
+                      <span className="min-w-0 break-all">
+                        {n.is_important && <strong className="text-amber-700 mr-1">[중요]</strong>}
+                        {n.content}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNote(n.id)}
+                        className="p-1 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded shrink-0"
+                        title="메모 삭제"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   ))}
                 </form>

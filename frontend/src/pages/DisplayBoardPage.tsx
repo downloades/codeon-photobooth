@@ -229,7 +229,7 @@ export default function DisplayBoardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col p-6 md:p-10 select-none">
+    <div className="min-h-dvh bg-stone-950 text-stone-100 flex flex-col p-4 sm:p-6 md:p-10 select-none break-keep">
       <header className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-stone-800">
         <div>
           <p className="text-xs font-semibold tracking-widest text-stone-400">CODEON PHOTOBOOTH · 치동고등학교</p>

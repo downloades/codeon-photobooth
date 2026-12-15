@@ -52,6 +52,7 @@ def require_super_admin(
 
 def require_reauth(
     auth: Tuple[Admin, AdminSession] = Depends(require_super_admin),
+    db: Session = Depends(get_db),
 ) -> Tuple[Admin, AdminSession]:
     admin, sess = auth
     if not sess.reauth_until or _ensure_aware(sess.reauth_until) <= datetime.now(timezone.utc):
@@ -59,6 +60,9 @@ def require_reauth(
             status_code=status.HTTP_428_PRECONDITION_REQUIRED,
             detail="개인정보 열람 또는 중요 작업을 위해 비밀번호 재인증이 필요합니다.",
         )
+    # Single-use reauth: always require fresh password verification on next sensitive action
+    sess.reauth_until = None
+    db.commit()
     return admin, sess
 
 

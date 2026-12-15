@@ -49,6 +49,7 @@ export interface TicketRow {
     claimed_at: string | null;
   };
   notes_count: number;
+  has_important_note?: boolean;
   has_error: boolean;
   void_reason: string | null;
   created_at: string;

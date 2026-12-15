@@ -799,22 +799,6 @@ def submit_print_order(
             )
         db.add(PrintJobEvent(job_id=job.id, event_type="created", message=f"인화 대기열 자동 등록 ({payload.copies}매)"))
 
-        # Delete unselected attempt files to save disk space (Section 26)
-        unselected = (
-            db.query(CapturedPhoto)
-            .filter(CapturedPhoto.session_id == cs.id, CapturedPhoto.is_selected.is_(False))
-            .all()
-        )
-        storage = get_settings().storage_path
-        for up in unselected:
-            try:
-                p = safe_join(storage, up.file_path)
-                if p.exists():
-                    p.unlink()
-            except Exception:
-                pass
-            db.delete(up)
-
         log_audit(
             db,
             actor_type="system",

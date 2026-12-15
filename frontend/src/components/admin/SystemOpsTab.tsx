@@ -194,12 +194,35 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setEditFrame(null)} className="px-3 py-1.5 border border-stone-300 rounded">취소</button>
             <button type="button" onClick={handleAutoDetectSlots} className="px-3 py-1.5 border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded font-semibold">
               영역 자동 맞추기
             </button>
             <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded font-semibold">저장 및 미리보기</button>
+            {(() => {
+              const curActive = frames.find((fr) => fr.id === editFrame.id)?.is_active ?? true;
+              return (
+                <div className="flex items-center gap-1.5 ml-0 sm:ml-4">
+                  <button
+                    type="button"
+                    disabled={curActive}
+                    onClick={() => toggleActive(editFrame.id, false)}
+                    className="px-3 py-1.5 rounded font-semibold border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    활성
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!curActive}
+                    onClick={() => toggleActive(editFrame.id, true)}
+                    className="px-3 py-1.5 rounded font-semibold border border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    비활성
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </form>
       )}

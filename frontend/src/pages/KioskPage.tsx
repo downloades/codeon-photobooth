@@ -422,15 +422,15 @@ export default function KioskPage() {
         c.height = v.videoHeight;
         const ctx = c.getContext("2d", { willReadFrequently: true });
         if (ctx) {
-          // Only scan inside the center guide square
-          const boxSize = Math.max(120, Math.round(Math.min(v.videoWidth, v.videoHeight) * 0.58));
+          // Scan generous center region (85%) with attemptBoth for fast & reliable QR recognition
+          const boxSize = Math.max(160, Math.round(Math.min(v.videoWidth, v.videoHeight) * 0.85));
           const sx = Math.round((v.videoWidth - boxSize) / 2);
           const sy = Math.round((v.videoHeight - boxSize) / 2);
           c.width = boxSize;
           c.height = boxSize;
           ctx.drawImage(v, sx, sy, boxSize, boxSize, 0, 0, boxSize, boxSize);
           const imgData = ctx.getImageData(0, 0, boxSize, boxSize);
-          const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: "dontInvert" });
+          const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: "attemptBoth" });
           if (code?.data) {
             setQrScanning(false);
             stopCamera();
@@ -662,22 +662,8 @@ export default function KioskPage() {
     const canvas = document.createElement("canvas");
     const rot = camPrefs.rotation % 360;
     const swap = rot === 90 || rot === 270;
-    const srcW = swap ? vh : vw;
-    const srcH = swap ? vw : vh;
-    const targetRatio = targetPortrait ? 3 / 4 : 4 / 3;
-    const srcRatio = srcW / srcH;
-
-    let outW = srcW;
-    let outH = srcH;
-    if (Math.abs(srcRatio - targetRatio) > 0.01) {
-      if (srcRatio > targetRatio) {
-        outH = srcH;
-        outW = Math.round(srcH * targetRatio);
-      } else {
-        outW = srcW;
-        outH = Math.round(srcW / targetRatio);
-      }
-    }
+    const outW = swap ? vh : vw;
+    const outH = swap ? vw : vh;
 
     canvas.width = outW;
     canvas.height = outH;
@@ -915,7 +901,7 @@ export default function KioskPage() {
   const opBlocked = statusData && !statusData.can_accept_new && step === "welcome";
 
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col">
+    <div className="min-h-dvh bg-stone-100 text-stone-900 flex flex-col break-keep">
       {/* Top minimal bar */}
       <header className="bg-white border-b border-stone-200 px-5 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -1049,11 +1035,11 @@ export default function KioskPage() {
               </button>
 
               {qrScanning && (
-                <div className="relative rounded-lg overflow-hidden bg-black aspect-video border border-stone-300">
-                  <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
+                <div className="relative rounded-lg overflow-hidden bg-black aspect-[4/3] max-h-[45dvh] mx-auto border border-stone-300">
+                  <video ref={videoRef} playsInline muted className="w-full h-full object-contain" />
                   <canvas ref={qrCanvasRef} className="hidden" />
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="w-48 h-48 border-2 border-white/80 rounded-lg" />
+                    <div className="w-44 h-44 sm:w-52 sm:h-52 border-2 border-white/80 rounded-lg" />
                   </div>
                 </div>
               )}
@@ -1340,7 +1326,9 @@ export default function KioskPage() {
               >
                 <div
                   className={`relative bg-black rounded-xl overflow-hidden mx-auto w-full flex items-center justify-center ${
-                    targetPortrait ? "aspect-[3/4] max-h-[56dvh]" : "aspect-[4/3] max-h-[60dvh]"
+                    targetPortrait
+                      ? "aspect-[3/4] max-h-[56dvh] max-w-[calc(56dvh*0.75)]"
+                      : "aspect-[4/3] max-h-[60dvh]"
                   }`}
                 >
                   <video
@@ -1356,7 +1344,7 @@ export default function KioskPage() {
                           ? "grayscale(1) contrast(1.08)"
                           : "none",
                     }}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
 
                   {showGrid && (
@@ -1430,17 +1418,19 @@ export default function KioskPage() {
                     <button
                       type="button"
                       onClick={resumeCapture}
-                      className="w-full py-4 rounded-xl bg-emerald-700 text-white font-bold text-base sm:text-lg hover:bg-emerald-600 flex items-center justify-center gap-2"
+                      className="w-full py-4 px-3 rounded-xl bg-emerald-700 text-white font-bold text-sm sm:text-base hover:bg-emerald-600 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
-                      <Play className="w-5 h-5" /> 다시 계속 ({currentSlot}컷 다시 카운트)
+                      <Play className="w-4 h-4 shrink-0" />
+                      <span>계속하기 ({currentSlot}컷 재시작)</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={pauseCapture}
-                      className="w-full py-4 rounded-xl bg-amber-600 text-white font-bold text-base sm:text-lg hover:bg-amber-500 flex items-center justify-center gap-2"
+                      className="w-full py-4 px-3 rounded-xl bg-amber-600 text-white font-bold text-sm sm:text-base hover:bg-amber-500 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
-                      <Pause className="w-5 h-5" /> 잠깐 일시정지
+                      <Pause className="w-4 h-4 shrink-0" />
+                      <span>잠깐 일시정지</span>
                     </button>
                   )}
                 </div>

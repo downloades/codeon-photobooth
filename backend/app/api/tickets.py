@@ -20,6 +20,7 @@ from app.core.deps import get_current_admin, require_reauth, require_super_admin
 from app.core.security import (
     generate_capture_code,
     generate_secure_token,
+    iso_utc,
     mask_name,
     mask_phone,
     mask_student_id,
@@ -209,7 +210,12 @@ def create_batch(
     return {"id": batch.id, "name": batch.name, "quantity": batch.quantity, "is_test": batch.is_test}
 
 
-def _serialize_ticket_row(t: Ticket, notes_count: int = 0, has_error: bool = False) -> Dict[str, Any]:
+def _serialize_ticket_row(
+    t: Ticket,
+    notes_count: int = 0,
+    has_error: bool = False,
+    has_important_note: bool = False,
+) -> Dict[str, Any]:
     rec = t.recipient
     po = t.print_order
     cr = t.claim_record
@@ -256,7 +262,7 @@ def _serialize_ticket_row(t: Ticket, notes_count: int = 0, has_error: bool = Fal
             "status": cr.status,
             "delivered_copies": cr.delivered_copies,
             "deliverable_copies": max(0, (po.confirmed_copies if po else 0) - cr.delivered_copies),
-            "claimed_at": cr.claimed_at.isoformat() if cr.claimed_at else None,
+            "claimed_at": iso_utc(cr.claimed_at),
         }
         if cr
         else {
@@ -266,10 +272,11 @@ def _serialize_ticket_row(t: Ticket, notes_count: int = 0, has_error: bool = Fal
             "claimed_at": None,
         },
         "notes_count": notes_count,
+        "has_important_note": has_important_note,
         "has_error": has_error,
         "void_reason": t.void_reason,
-        "created_at": t.created_at.isoformat(),
-        "used_at": t.used_at.isoformat() if t.used_at else None,
+        "created_at": iso_utc(t.created_at),
+        "used_at": iso_utc(t.used_at),
     }
 
 
@@ -385,6 +392,12 @@ def list_tickets(
         .group_by(AdminNote.ticket_id)
         .all()
     ) if tids else {}
+    important_note_tids = {
+        r[0]
+        for r in db.query(AdminNote.ticket_id)
+        .filter(AdminNote.ticket_id.in_(tids), AdminNote.is_important.is_(True))
+        .all()
+    } if tids else set()
     err_tids = {
         r[0]
         for r in db.query(ErrorLog.ticket_id)
@@ -396,7 +409,10 @@ def list_tickets(
         "total": total,
         "page": page,
         "page_size": page_size,
-        "items": [_serialize_ticket_row(t, note_counts.get(t.id, 0), t.id in err_tids) for t in items],
+        "items": [
+            _serialize_ticket_row(t, note_counts.get(t.id, 0), t.id in err_tids, t.id in important_note_tids)
+            for t in items
+        ],
     }
 
 
@@ -578,7 +594,7 @@ def get_ticket_detail(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="티켓을 찾을 수 없습니다.")
     notes = db.query(AdminNote).filter(AdminNote.ticket_id == t.id).order_by(AdminNote.id.desc()).all()
     contacts = db.query(ContactRecord).filter(ContactRecord.ticket_id == t.id).order_by(ContactRecord.id.desc()).all()
-    data = _serialize_ticket_row(t, len(notes))
+    data = _serialize_ticket_row(t, len(notes), has_important_note=any(n.is_important for n in notes))
     data["notes"] = [
         {"id": n.id, "content": n.content, "is_important": n.is_important, "created_at": n.created_at.isoformat()}
         for n in notes
@@ -939,6 +955,8 @@ def bulk_ticket_action(
     if payload.action == "delete":
         if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
             raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="일괄 영구 삭제를 위해 비밀번호 재인증이 필요합니다.")
+        sess.reauth_until = None
+        db.commit()
 
     tickets = db.query(Ticket).filter(Ticket.id.in_(payload.ticket_ids)).all()
     updated = 0
@@ -985,3 +1003,37 @@ def bulk_ticket_action(
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action=f"bulk_{payload.action}", detail={"count": updated})
     db.commit()
     return {"ok": True, "updated": updated}
+
+
+@router.delete("/{ticket_id}/notes/{note_id}")
+def delete_ticket_note(
+    ticket_id: int,
+    note_id: int,
+    auth: Tuple[Admin, AdminSession] = Depends(require_reauth),
+    db: Session = Depends(get_db),
+):
+    admin, _ = auth
+    note = db.query(AdminNote).filter(AdminNote.id == note_id, AdminNote.ticket_id == ticket_id).first()
+    if not note:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="메모를 찾을 수 없습니다.")
+    db.delete(note)
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="admin_note_deleted", target_type="ticket", target_id=str(ticket_id), detail={"note_id": note_id})
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/{ticket_id}/contacts/{contact_id}")
+def delete_ticket_contact(
+    ticket_id: int,
+    contact_id: int,
+    auth: Tuple[Admin, AdminSession] = Depends(require_reauth),
+    db: Session = Depends(get_db),
+):
+    admin, _ = auth
+    contact = db.query(ContactRecord).filter(ContactRecord.id == contact_id, ContactRecord.ticket_id == ticket_id).first()
+    if not contact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="연락 기록을 찾을 수 없습니다.")
+    db.delete(contact)
+    log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="contact_record_deleted", target_type="ticket", target_id=str(ticket_id), detail={"contact_id": contact_id})
+    db.commit()
+    return {"ok": True}

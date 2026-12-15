@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import safe_join
+from app.core.security import iso_utc, safe_join
 from app.models import CaptureSession, FinalPhoto, Recipient, Ticket
 from app.services.audit_service import log_audit
 from app.services.settings_service import get_all_settings
@@ -171,8 +171,8 @@ def share_lookup(payload: ShareLookupRequest, request: Request, db: Session = De
                 "ticket_id": ticket.id,
                 "management_no": ticket.management_no,
                 "frame_name": frame_name,
-                "created_at": fp.created_at.isoformat(),
-                "retention_until": rec.retention_until.isoformat() if rec.retention_until else None,
+                "created_at": iso_utc(fp.created_at),
+                "retention_until": iso_utc(rec.retention_until),
                 "image_url": f"/api/share/photos/{ticket.id}?token={tok}",
                 "download_url": f"/api/share/photos/{ticket.id}?token={tok}&download=1",
             }

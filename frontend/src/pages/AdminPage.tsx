@@ -154,7 +154,7 @@ export default function AdminPage() {
   const activeMenuLabel = MENU_ITEMS.find((m) => m.key === activeTab)?.label ?? "CODEON 관리자";
 
   return (
-    <div className={`min-h-screen bg-stone-100 text-stone-900 flex ${isCompact ? "flex-col" : "flex-row"}`}>
+    <div className={`min-h-dvh bg-stone-100 text-stone-900 flex break-keep ${isCompact ? "flex-col" : "flex-row"}`}>
       {/* Compact / Portrait / Tablet Header with Hamburger (3-line) Menu */}
       {isCompact && (
         <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-4 py-3 flex items-center justify-between">

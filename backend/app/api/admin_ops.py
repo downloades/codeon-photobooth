@@ -20,7 +20,7 @@ from app.core.config import get_settings
 from app.core.database import get_db, immediate_tx
 from app.core.deps import get_current_admin, require_reauth, require_super_admin, verify_display_token
 from app.core.reset_lock import set_db_resetting
-from app.core.security import generate_secure_token, mask_name, mask_phone, mask_student_id, safe_join
+from app.core.security import generate_secure_token, iso_utc, mask_name, mask_phone, mask_student_id, safe_join
 from app.models import (
     Admin,
     AdminNote,
@@ -556,14 +556,18 @@ def update_ticket_flags(
     auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
+    admin, sess = auth
     t = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not t:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="티켓을 찾을 수 없습니다.")
+    if payload.is_lost is False and t.is_lost:
+        if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="티켓 분실 해제를 위해 총괄 관리자 비밀번호 재인증이 필요합니다.")
+        sess.reauth_until = None
     if payload.is_important is not None:
         t.is_important = payload.is_important
     if payload.is_lost is not None:
         t.is_lost = payload.is_lost
-    admin, _ = auth
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="ticket_flags_updated", target_id=str(t.id))
     db.commit()
     return {"ok": True}
@@ -749,7 +753,8 @@ def get_detailed_stats_report(
     if not include_test:
         fr_q = fr_q.filter(Ticket.is_test.is_(False))
     frame_rows = fr_q.group_by(Frame.id).order_by(func.count(CaptureSession.id).desc()).all()
-    total_frame_uses = sum(int(r[1]) for r in frame_rows) or 1
+    completed_count = sum(int(r[1]) for r in frame_rows)
+    total_frame_uses = completed_count or 1
     frames_detailed = [
         {
             "frame_name": name,
@@ -800,7 +805,7 @@ def get_detailed_stats_report(
                         "internal_ip": d.get("internal_ip") or "-",
                         "forwarded_for": d.get("forwarded_for") or "-",
                         "client_uuid": d.get("client_uuid") or "-",
-                        "created_at": lg.created_at.isoformat(),
+                        "created_at": iso_utc(lg.created_at),
                     }
                 )
         except Exception:
@@ -819,7 +824,7 @@ def get_detailed_stats_report(
                 "internal_ip": d.get("internal_ip") or "-",
                 "forwarded_for": d.get("forwarded_for") or "-",
                 "client_uuid": d.get("client_uuid") or "-",
-                "created_at": lg.created_at.isoformat(),
+                "created_at": iso_utc(lg.created_at),
             }
         )
 
@@ -827,6 +832,7 @@ def get_detailed_stats_report(
 
     return {
         "summary": base,
+        "completed_captures": completed_count,
         "frames": frames_detailed,
         "hourly": hourly,
         "share": {
@@ -852,6 +858,8 @@ def export_data(
     if include_pii:
         if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
             raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="개인정보 포함 내보내기는 총괄 관리자 재인증이 필요합니다.")
+        sess.reauth_until = None
+        db.commit()
 
     try:
         kst = ZoneInfo("Asia/Seoul")

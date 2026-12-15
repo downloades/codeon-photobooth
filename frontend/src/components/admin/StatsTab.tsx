@@ -4,6 +4,7 @@ import { apiFetch } from "../../api/client";
 import AdminSectionHeader from "./AdminSectionHeader";
 
 interface StatsReport {
+  completed_captures?: number;
   summary: {
     issued_tickets: number;
     used_tickets: number;
@@ -74,6 +75,8 @@ export default function StatsTab() {
   }, [load]);
 
   const s = report?.summary;
+  const completedCount = report?.completed_captures ?? report?.frames.reduce((acc, f) => acc + f.count, 0) ?? 0;
+  const hasEnoughForChart = completedCount >= 8;
   const usageRate = s && s.issued_tickets > 0 ? Math.round((s.used_tickets / s.issued_tickets) * 100) : 0;
   const claimRate = s && s.used_tickets > 0 ? Math.round((s.claimed_count / s.used_tickets) * 100) : 0;
   const maxHourly = Math.max(1, ...(report?.hourly.map((h) => h.captures) ?? [1]));
@@ -146,11 +149,35 @@ export default function StatsTab() {
           {/* Frame Popularity & Hourly Trend */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
-              <h3 className="font-bold text-base flex items-center gap-2">
-                <FrameIcon className="w-4 h-4" /> 프레임별 인기 통계
-              </h3>
-              {report.frames.length === 0 ? (
-                <p className="text-sm text-stone-500 py-6 text-center">아직 촬영 완료된 프레임 기록이 없습니다.</p>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base flex items-center gap-2">
+                  <FrameIcon className="w-4 h-4" /> 프레임별 인기 통계
+                </h3>
+                <span className="text-xs text-stone-500">누적 {completedCount}건</span>
+              </div>
+              {completedCount === 0 ? (
+                <p className="text-sm text-stone-500 py-6 text-center">
+                  아직 촬영 완료된 기록이 없습니다.
+                  {!includeTest && (
+                    <span className="block text-xs text-stone-400 mt-1">
+                      (테스트 티켓으로 촬영한 경우 우측 상단 &apos;테스트 건 포함&apos;을 체크해 주세요)
+                    </span>
+                  )}
+                </p>
+              ) : !hasEnoughForChart ? (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                    데이터가 부족합니다. 현재 <strong>{completedCount}건</strong>이 집계되었으며, <strong>최소 8건 이상</strong> 촬영 시 비율 그래프가 산출됩니다.
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {report.frames.map((f, idx) => (
+                      <div key={f.frame_name} className="flex items-center justify-between px-3 py-2 rounded-lg bg-stone-50 border border-stone-200">
+                        <span className="font-semibold">{idx + 1}. {f.frame_name}</span>
+                        <span className="text-stone-600">{f.count}팀 · {f.sheets}매</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-3">
                   {report.frames.map((f, idx) => (
@@ -163,7 +190,7 @@ export default function StatsTab() {
                           {f.count}팀 ({f.percentage}%) · {f.sheets}매
                         </span>
                       </div>
-                      <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
+                      <div className="h-3 bg-stone-100 rounded-full overflow-hidden">
                         <div className="h-full bg-stone-900 rounded-full transition-all" style={{ width: `${f.percentage}%` }} />
                       </div>
                     </div>
@@ -173,27 +200,59 @@ export default function StatsTab() {
             </div>
 
             <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
-              <h3 className="font-bold text-base flex items-center gap-2">
-                <Clock className="w-4 h-4" /> 시간대별 촬영 추이
-              </h3>
-              {report.hourly.length === 0 ? (
-                <p className="text-sm text-stone-500 py-6 text-center">시간대별 촬영 데이터가 없습니다.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {report.hourly.map((h) => (
-                    <div key={h.hour} className="flex items-center gap-3 text-xs">
-                      <span className="w-12 font-semibold text-stone-700 shrink-0">{h.hour}</span>
-                      <div className="flex-1 h-2.5 bg-stone-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-600 rounded-full transition-all"
-                          style={{ width: `${Math.round((h.captures / maxHourly) * 100)}%` }}
-                        />
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base flex items-center gap-2">
+                  <Clock className="w-4 h-4" /> 시간대별 촬영 추이
+                </h3>
+                <span className="text-xs text-stone-500">한국 시간(KST) 기준</span>
+              </div>
+              {completedCount === 0 ? (
+                <p className="text-sm text-stone-500 py-6 text-center">
+                  시간대별 촬영 데이터가 없습니다.
+                  {!includeTest && (
+                    <span className="block text-xs text-stone-400 mt-1">
+                      (테스트 촬영 건을 보려면 &apos;테스트 건 포함&apos;을 체크해 주세요)
+                    </span>
+                  )}
+                </p>
+              ) : !hasEnoughForChart ? (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                    데이터가 부족합니다. 현재 <strong>{completedCount}건</strong>이 집계되었으며, <strong>최소 8건 이상</strong> 촬영 시 추이 그래프가 산출됩니다.
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {report.hourly.map((h) => (
+                      <div key={h.hour} className="flex items-center justify-between px-3 py-2 rounded-lg bg-stone-50 border border-stone-200">
+                        <span className="font-semibold">{h.hour}</span>
+                        <span className="text-stone-600">{h.captures}팀 · {h.sheets}매</span>
                       </div>
-                      <span className="w-24 text-right font-semibold text-stone-700 shrink-0">
-                        {h.captures}팀 · {h.sheets}매
-                      </span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="h-36 flex items-end gap-2 pt-4 pb-1 px-2 border-b border-stone-200">
+                    {report.hourly.map((h) => {
+                      const pct = Math.max(8, Math.round((h.captures / maxHourly) * 100));
+                      return (
+                        <div key={h.hour} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
+                          <span className="text-[11px] font-bold text-stone-700">{h.captures}</span>
+                          <div
+                            className="w-full max-w-[36px] bg-emerald-600 rounded-t-md transition-all"
+                            style={{ height: `${pct}%` }}
+                            title={`${h.hour}: ${h.captures}팀 (${h.sheets}매)`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 px-2">
+                    {report.hourly.map((h) => (
+                      <div key={h.hour} className="flex-1 text-center text-[11px] font-semibold text-stone-500">
+                        {h.hour}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

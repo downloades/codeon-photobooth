@@ -6,9 +6,10 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from typing import Deque, Dict, Tuple
+from typing import Deque, Dict, Optional, Tuple
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -21,6 +22,14 @@ CAPTURE_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 CAPTURE_CODE_RE = re.compile(r"^[A-Z0-9]{4}-[A-Z0-9]{4}$")
 MGMT_NO_RE = re.compile(r"^TK-\d{4,6}$")
 QUEUE_NO_RE = re.compile(r"^\d{3,4}번?$")
+
+
+def iso_utc(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
 
 
 def hash_password(password: str) -> str:
