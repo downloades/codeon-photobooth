@@ -1035,11 +1035,11 @@ export default function KioskPage() {
               </button>
 
               {qrScanning && (
-                <div className="relative rounded-lg overflow-hidden bg-black aspect-[4/3] max-h-[45dvh] mx-auto border border-stone-300">
-                  <video ref={videoRef} playsInline muted className="w-full h-full object-contain" />
+                <div className="relative rounded-xl overflow-hidden bg-black aspect-square w-full max-w-[320px] mx-auto border border-stone-300">
+                  <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
                   <canvas ref={qrCanvasRef} className="hidden" />
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="w-44 h-44 sm:w-52 sm:h-52 border-2 border-white/80 rounded-lg" />
+                    <div className="w-44 h-44 sm:w-52 sm:h-52 border-2 border-white/85 rounded-lg" />
                   </div>
                 </div>
               )}

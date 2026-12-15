@@ -735,17 +735,25 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                   <td className="p-3 text-xs text-stone-700 font-medium">{t.batch_name || "-"}</td>
                   <td className="p-3 font-mono text-xs">{t.capture_code}</td>
                   <td className="p-3 text-xs">
-                    <span
-                      className={`px-2 py-0.5 rounded font-semibold ${
-                        t.status === "normal"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : t.status === "used"
-                          ? "bg-stone-200 text-stone-800"
-                          : "bg-red-50 text-red-700"
-                      }`}
-                    >
-                      {t.status === "normal" ? "정상" : t.status === "used" ? "사용완료" : "무효"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`px-2 py-0.5 rounded font-semibold ${
+                          t.status === "normal"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : t.status === "used"
+                            ? "bg-stone-200 text-stone-800"
+                            : "bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {t.status === "normal" ? "정상" : t.status === "used" ? "사용완료" : "무효"}
+                      </span>
+                      {(t.is_important || t.has_important_note) && (
+                        <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">중요</span>
+                      )}
+                      {t.is_lost && (
+                        <span className="px-1.5 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded font-semibold">분실</span>
+                      )}
+                    </div>
                   </td>
                   <td className="p-3 text-xs text-stone-600">
                     {t.recipient_masked ? (
@@ -808,8 +816,16 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                 <span className="text-xs font-mono text-stone-500">{t.capture_code}</span>
               </div>
               <div className="text-xs text-stone-500">배치: {t.batch_name || "-"}</div>
-              <div className="text-xs text-stone-600 flex justify-between">
-                <span>상태: {t.status === "normal" ? "정상" : t.status === "used" ? "사용완료" : "무효"}</span>
+              <div className="text-xs text-stone-600 flex flex-wrap items-center justify-between gap-1">
+                <span className="flex items-center gap-1">
+                  상태: {t.status === "normal" ? "정상" : t.status === "used" ? "사용완료" : "무효"}
+                  {(t.is_important || t.has_important_note) && (
+                    <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">중요</span>
+                  )}
+                  {t.is_lost && (
+                    <span className="px-1.5 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded font-semibold">분실</span>
+                  )}
+                </span>
                 <span>{t.claim.status === "claimed" ? "수령완료" : "미수령"}</span>
               </div>
               <div className="flex gap-2 pt-1 text-xs">
