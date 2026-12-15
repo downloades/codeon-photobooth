@@ -148,24 +148,43 @@ export default function ClaimAndRecordsTab({
     await Promise.all([loadDetail(detail.id), searchTickets()]);
   };
 
-  const handleToggleFlag = async (flag: "is_important" | "is_lost") => {
+  const handleToggleImportant = async () => {
     if (!detail) return;
-    const nextVal = !detail[flag];
+    const nextVal = !detail.is_important;
     try {
-      if (flag === "is_lost" && detail.is_lost) {
-        const pw = await webPrompt("티켓 분실 상태를 해제하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
+      await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_important: nextVal }),
+      });
+      setDetail((prev) => (prev ? { ...prev, is_important: nextVal } : prev));
+      setResults((prev) => prev.map((r) => (r.id === detail.id ? { ...r, is_important: nextVal } : r)));
+      await Promise.all([loadDetail(detail.id), searchTickets()]);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "상태 변경 실패", "error");
+    }
+  };
+
+  const handleToggleVoid = async () => {
+    if (!detail) return;
+    const currentlyVoid = detail.status === "void" || detail.is_lost;
+    const nextVoid = !currentlyVoid;
+    try {
+      if (!nextVoid) {
+        const pw = await webPrompt("티켓 무효 상태를 해제하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
         if (!pw) return;
         await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
       }
       await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
         method: "PATCH",
-        body: JSON.stringify({ [flag]: nextVal }),
+        body: JSON.stringify({ is_void: nextVoid }),
       });
-      setDetail((prev) => (prev ? { ...prev, [flag]: nextVal } : prev));
-      setResults((prev) => prev.map((r) => (r.id === detail.id ? { ...r, [flag]: nextVal } : r)));
-      if (flag === "is_lost") {
-        toast(nextVal ? "티켓 분실로 표시되었습니다." : "티켓 분실 상태가 해제되었습니다.", "success");
-      }
+      const restoredStatus = detail.used_at || detail.capture_status === "completed" ? "used" : "normal";
+      const nextStatus = nextVoid ? "void" : restoredStatus;
+      setDetail((prev) => (prev ? { ...prev, status: nextStatus, is_lost: false } : prev));
+      setResults((prev) =>
+        prev.map((r) => (r.id === detail.id ? { ...r, status: nextStatus, is_lost: false } : r))
+      );
+      toast(nextVoid ? "티켓이 무효 처리되었습니다." : "티켓 무효 상태가 해제되었습니다.", "success");
       await Promise.all([loadDetail(detail.id), searchTickets()]);
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "상태 변경 실패", "error");
@@ -227,6 +246,7 @@ export default function ClaimAndRecordsTab({
         return Boolean(
           r.is_important ||
             Boolean(r.has_important_note) ||
+            r.status === "void" ||
             r.is_lost ||
             r.has_error ||
             r.print_order?.status === "failed" ||
@@ -280,7 +300,7 @@ export default function ClaimAndRecordsTab({
             <option value="claimed">수령 완료 ({filterCounts.claimed})</option>
             <option value="capturing">촬영 중 ({filterCounts.capturing})</option>
             <option value="pending">미촬영 ({filterCounts.pending})</option>
-            <option value="flagged">중요·분실·오류 ({filterCounts.flagged})</option>
+            <option value="flagged">중요·무효·오류 ({filterCounts.flagged})</option>
           </select>
         </div>
         <div className="relative">
@@ -304,7 +324,7 @@ export default function ClaimAndRecordsTab({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <span className="font-bold text-sm">{r.management_no}</span>
-                  {r.status === "void" && (
+                  {(r.status === "void" || r.is_lost) && (
                     <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold shrink-0">
                       무효
                     </span>
@@ -312,11 +332,6 @@ export default function ClaimAndRecordsTab({
                   {(r.is_important || r.has_important_note) && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold shrink-0">
                       중요
-                    </span>
-                  )}
-                  {r.is_lost && (
-                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-bold shrink-0">
-                      분실
                     </span>
                   )}
                   {r.is_test && (
@@ -352,14 +367,9 @@ export default function ClaimAndRecordsTab({
                   {detail.display_queue_no && (
                     <span className="px-2.5 py-0.5 rounded bg-stone-900 text-white text-sm font-bold">{detail.display_queue_no}</span>
                   )}
-                  {detail.status === "void" && (
+                  {(detail.status === "void" || detail.is_lost) && (
                     <span className="px-2.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-xs font-bold">
                       무효
-                    </span>
-                  )}
-                  {detail.is_lost && (
-                    <span className="px-2.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-xs font-bold">
-                      분실 신고됨
                     </span>
                   )}
                 </div>
@@ -375,16 +385,16 @@ export default function ClaimAndRecordsTab({
               </div>
               <div className="flex gap-2 text-xs">
                 <button
-                  onClick={() => handleToggleFlag("is_important")}
+                  onClick={handleToggleImportant}
                   className={`px-3 py-1.5 rounded border flex items-center gap-1 ${detail.is_important ? "bg-amber-100 border-amber-400 text-amber-900 font-semibold" : "border-stone-300"}`}
                 >
                   <Flag className="w-3.5 h-3.5" /> 중요
                 </button>
                 <button
-                  onClick={() => handleToggleFlag("is_lost")}
-                  className={`px-3 py-1.5 rounded border ${detail.is_lost ? "bg-red-100 border-red-400 text-red-900 font-semibold" : "border-stone-300"}`}
+                  onClick={handleToggleVoid}
+                  className={`px-3 py-1.5 rounded border ${detail.status === "void" || detail.is_lost ? "bg-red-100 border-red-400 text-red-900 font-semibold" : "border-stone-300"}`}
                 >
-                  {detail.is_lost ? "티켓 분실됨 (해제)" : "티켓 분실"}
+                  {detail.status === "void" || detail.is_lost ? "티켓 무효됨 (해제)" : "티켓 무효"}
                 </button>
               </div>
             </div>

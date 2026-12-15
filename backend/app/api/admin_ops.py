@@ -89,6 +89,7 @@ class NoteRequest(BaseModel):
 class FlagsRequest(BaseModel):
     is_important: Optional[bool] = None
     is_lost: Optional[bool] = None
+    is_void: Optional[bool] = None
 
 
 class ContactRequest(BaseModel):
@@ -560,12 +561,30 @@ def update_ticket_flags(
     t = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not t:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="티켓을 찾을 수 없습니다.")
+    if payload.is_void is False and (t.status == "void" or t.is_lost):
+        if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="티켓 무효 해제를 위해 총괄 관리자 비밀번호 재인증이 필요합니다.")
+        sess.reauth_until = None
     if payload.is_lost is False and t.is_lost:
         if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
             raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="티켓 분실 해제를 위해 총괄 관리자 비밀번호 재인증이 필요합니다.")
         sess.reauth_until = None
     if payload.is_important is not None:
         t.is_important = payload.is_important
+    if payload.is_void is not None:
+        if payload.is_void:
+            t.status = "void"
+            t.is_lost = False
+            if not t.void_reason:
+                t.void_reason = "운영진 무효 처리"
+            t.void_by_id = admin.id
+            t.void_at = datetime.now(timezone.utc)
+        else:
+            t.is_lost = False
+            t.status = "used" if (t.used_at or t.capture_status == "completed") else "normal"
+            t.void_reason = None
+            t.void_by_id = None
+            t.void_at = None
     if payload.is_lost is not None:
         t.is_lost = payload.is_lost
         if payload.is_lost:

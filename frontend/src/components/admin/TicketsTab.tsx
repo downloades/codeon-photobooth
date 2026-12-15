@@ -727,9 +727,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                       {(t.is_important || t.has_important_note) && (
                         <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">중요</span>
                       )}
-                      {t.is_lost && (
-                        <span className="px-1.5 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded font-semibold">분실</span>
-                      )}
                     </div>
                   </td>
                   <td className="p-3 text-xs text-stone-700 font-medium">{t.batch_name || "-"}</td>
@@ -749,9 +746,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                       </span>
                       {(t.is_important || t.has_important_note) && (
                         <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">중요</span>
-                      )}
-                      {t.is_lost && (
-                        <span className="px-1.5 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded font-semibold">분실</span>
                       )}
                     </div>
                   </td>
@@ -821,9 +815,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                   상태: {t.status === "normal" ? "정상" : t.status === "used" ? "사용완료" : "무효"}
                   {(t.is_important || t.has_important_note) && (
                     <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">중요</span>
-                  )}
-                  {t.is_lost && (
-                    <span className="px-1.5 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded font-semibold">분실</span>
                   )}
                 </span>
                 <span>{t.claim.status === "claimed" ? "수령완료" : "미수령"}</span>
