@@ -568,6 +568,18 @@ def update_ticket_flags(
         t.is_important = payload.is_important
     if payload.is_lost is not None:
         t.is_lost = payload.is_lost
+        if payload.is_lost:
+            if t.status == "normal":
+                t.status = "void"
+                t.void_reason = "티켓 분실"
+                t.void_by_id = admin.id
+                t.void_at = datetime.now(timezone.utc)
+        else:
+            if t.status == "void":
+                t.status = "used" if (t.used_at or t.capture_status == "completed") else "normal"
+                t.void_reason = None
+                t.void_by_id = None
+                t.void_at = None
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="ticket_flags_updated", target_id=str(t.id))
     db.commit()
     return {"ok": True}

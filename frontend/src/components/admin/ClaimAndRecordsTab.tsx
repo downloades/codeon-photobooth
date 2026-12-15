@@ -40,7 +40,6 @@ export default function ClaimAndRecordsTab({
   const [unmaskedPii, setUnmaskedPii] = useState<{ name: string; student_id: string; phone: string } | null>(null);
   const [claimCopies, setClaimCopies] = useState(1);
   const [noteInput, setNoteInput] = useState("");
-  const [noteImportant, setNoteImportant] = useState(false);
   const [contactStatus, setContactStatus] = useState("contacted");
   const [contactNote, setContactNote] = useState("");
   const [zoomPhoto, setZoomPhoto] = useState<{ url: string; title: string; filename: string } | null>(null);
@@ -143,10 +142,9 @@ export default function ClaimAndRecordsTab({
     if (!detail || !noteInput.trim()) return;
     await apiFetch(`/api/admin/tickets/${detail.id}/notes`, {
       method: "POST",
-      body: JSON.stringify({ content: noteInput.trim(), is_important: noteImportant }),
+      body: JSON.stringify({ content: noteInput.trim(), is_important: false }),
     });
     setNoteInput("");
-    setNoteImportant(false);
     await Promise.all([loadDetail(detail.id), searchTickets()]);
   };
 
@@ -526,22 +524,14 @@ export default function ClaimAndRecordsTab({
 
                 {/* Admin Notes */}
                 <form onSubmit={handleAddNote} className="p-4 border border-stone-200 rounded-lg space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-bold text-sm">운영진 메모</h4>
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded cursor-pointer">
-                      <input type="checkbox" checked={noteImportant} onChange={(e) => setNoteImportant(e.target.checked)} /> 중요 표시
-                    </label>
-                  </div>
+                  <h4 className="font-bold text-sm">운영진 메모</h4>
                   <div className="flex gap-2">
                     <input type="text" value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="메모 입력..." className="flex-1 px-2.5 py-1.5 border border-stone-300 rounded text-xs" />
                     <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded text-xs font-semibold shrink-0">추가</button>
                   </div>
                   {detail.notes.map((n) => (
                     <div key={n.id} className="text-xs p-2 bg-stone-50 rounded flex items-center justify-between gap-2">
-                      <span className="min-w-0 break-all">
-                        {n.is_important && <strong className="text-amber-700 mr-1">[중요]</strong>}
-                        {n.content}
-                      </span>
+                      <span className="min-w-0 break-all">{n.content}</span>
                       <button
                         type="button"
                         onClick={() => handleDeleteNote(n.id)}
