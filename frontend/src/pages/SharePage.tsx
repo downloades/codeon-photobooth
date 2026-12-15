@@ -162,7 +162,7 @@ export default function SharePage() {
   const retentionDays = info?.retention_days ?? 16;
 
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col">
+    <div className="min-h-dvh bg-stone-100 text-stone-900 flex flex-col break-keep">
       <header className="bg-white border-b border-stone-200 px-4 sm:px-6 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <span className="font-bold tracking-tight text-sm sm:text-base truncate">
@@ -181,8 +181,10 @@ export default function SharePage() {
             <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-stone-900">
               내 네컷 사진 다운받기
             </h1>
-            <p className="text-sm sm:text-base text-stone-600 max-w-md mx-auto">
-              포토부스에서 촬영하고 프레임을 적용한 완성본 사진을 휴대폰에 저장할 수 있습니다.
+            <p className="text-sm sm:text-base text-stone-600 max-w-md mx-auto leading-relaxed">
+              포토부스에서 촬영하고 프레임을 적용한 완성본 사진을
+              <br />
+              기기에 저장할 수 있습니다.
             </p>
 
             <div className="max-w-md mx-auto p-4 rounded-xl bg-stone-50 border border-stone-200 text-left space-y-1.5 text-xs text-stone-600">
@@ -210,7 +212,7 @@ export default function SharePage() {
             <div className="pt-4 border-t border-stone-100 grid grid-cols-3 gap-3 text-xs text-stone-500">
               <div>01. 대표자 정보 입력</div>
               <div>02. 완성본 사진 확인</div>
-              <div>03. 휴대폰 저장</div>
+              <div>03. 기기 저장</div>
             </div>
           </div>
         )}

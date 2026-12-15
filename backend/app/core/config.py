@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     DISPLAY_DEVICE_TOKEN: str = "dev-display-token-change-in-prod"
     DEFAULT_REAUTH_TTL_SECONDS: int = 60
-    DEFAULT_RETENTION_DAYS: int = 14
+    DEFAULT_RETENTION_DAYS: int = 16
 
     @property
     def cors_origins_list(self) -> List[str]:

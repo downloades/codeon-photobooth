@@ -431,7 +431,7 @@ def save_recipient(
 
     formatted_phone = format_phone(phone_digits)
     consent_version = str(get_setting(db, "consent_version", "2026.1"))
-    retention_days = int(get_setting(db, "retention_days", 14))
+    retention_days = int(get_setting(db, "retention_days", 16))
     now = datetime.now(timezone.utc)
     retention_until = now + timedelta(days=retention_days)
 

@@ -30,14 +30,17 @@ class ShareLookupRequest(BaseModel):
 
 
 def _extract_client_meta(request: Request, client_uuid: Optional[str] = None) -> Dict[str, Any]:
+    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
     xff = (request.headers.get("x-forwarded-for") or "").strip()
     x_real = (request.headers.get("x-real-ip") or "").strip()
     socket_ip = request.client.host if request.client else ""
-    public_ip = x_real or (xff.split(",")[0].strip() if xff else "") or socket_ip
+    xff_first = xff.split(",")[0].strip() if xff else ""
+    public_ip = cf_ip or xff_first or x_real or socket_ip
+    proxy_ip = x_real or socket_ip
     uuid_val = (client_uuid or request.headers.get("x-client-uuid") or "").strip() or None
     return {
         "ip": public_ip or None,
-        "internal_ip": socket_ip or None,
+        "internal_ip": proxy_ip or None,
         "forwarded_for": xff or None,
         "client_uuid": uuid_val,
     }
