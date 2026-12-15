@@ -140,7 +140,15 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
       {/* Web Alert Modal */}
       {alertState && createPortal(
-        <div className="fixed inset-0 w-screen h-dvh z-[115] bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              alertState.resolve();
+              setAlertState(null);
+            }
+          }}
+          className="fixed inset-0 w-screen h-dvh z-[115] bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
           <div className="my-auto w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 space-y-4 shadow-xl">
             <h3 className="text-base font-bold text-stone-900">{alertState.title}</h3>
             <p className="text-sm text-stone-700 whitespace-pre-line">{alertState.message}</p>
@@ -162,7 +170,15 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
       {/* Web Confirm Modal */}
       {confirmState && createPortal(
-        <div className="fixed inset-0 w-screen h-dvh z-[110] bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              confirmState.resolve(false);
+              setConfirmState(null);
+            }
+          }}
+          className="fixed inset-0 w-screen h-dvh z-[110] bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
           <div className="my-auto w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 space-y-4 shadow-xl">
             <h3 className="text-base font-bold text-stone-900">{confirmState.title}</h3>
             <p className="text-sm text-stone-700 whitespace-pre-line">{confirmState.message}</p>
@@ -193,7 +209,15 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
       {/* Web Prompt Modal */}
       {promptState && createPortal(
-        <div className="fixed inset-0 w-screen h-dvh z-[110] bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              promptState.resolve(null);
+              setPromptState(null);
+            }
+          }}
+          className="fixed inset-0 w-screen h-dvh z-[110] bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();

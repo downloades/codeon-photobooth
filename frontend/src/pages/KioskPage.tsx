@@ -5,8 +5,11 @@ import {
   Camera,
   CheckCircle2,
   FlipHorizontal,
+  Grid3x3,
   Image as ImageIcon,
   Maximize2,
+  Pause,
+  Play,
   Printer,
   QrCode,
   RectangleHorizontal,
@@ -178,6 +181,11 @@ export default function KioskPage() {
 
   // Capture sequence state
   const [capturingActive, setCapturingActive] = useState(false);
+  const [capturePaused, setCapturePaused] = useState(false);
+  const capturePausedRef = useRef(false);
+  const resumeResolverRef = useRef<(() => void) | null>(null);
+  const [showGrid, setShowGrid] = useState(false);
+  const [filterMode, setFilterMode] = useState<"none" | "bright" | "bw">("none");
   const [currentSlot, setCurrentSlot] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [intervalCountdown, setIntervalCountdown] = useState<number | null>(null);
@@ -662,6 +670,12 @@ export default function KioskPage() {
     if (!ctx) throw new Error("캔버스 생성 실패");
 
     ctx.save();
+    ctx.filter =
+      filterMode === "bright"
+        ? "brightness(1.14) contrast(1.04) saturate(1.05)"
+        : filterMode === "bw"
+        ? "grayscale(1) contrast(1.08)"
+        : "none";
     ctx.translate(outW / 2, outH / 2);
     if (rot) ctx.rotate((rot * Math.PI) / 180);
     if (camPrefs.mirror) ctx.scale(-1, 1);
@@ -689,8 +703,45 @@ export default function KioskPage() {
   const cdSec = statusData?.capture.countdown_seconds ?? 3;
   const gapSec = statusData?.capture.shot_interval_seconds ?? 5;
 
+  const pauseCapture = () => {
+    capturePausedRef.current = true;
+    setCapturePaused(true);
+    setCountdown(null);
+    setIntervalCountdown(null);
+  };
+
+  const resumeCapture = () => {
+    capturePausedRef.current = false;
+    setCapturePaused(false);
+    if (resumeResolverRef.current) {
+      const resolve = resumeResolverRef.current;
+      resumeResolverRef.current = null;
+      resolve();
+    }
+  };
+
+  const waitWhilePaused = async () => {
+    if (!capturePausedRef.current) return;
+    await new Promise<void>((resolve) => {
+      resumeResolverRef.current = resolve;
+    });
+  };
+
+  const sleepCheckPause = async (ms: number): Promise<boolean> => {
+    const stepMs = 100;
+    let elapsed = 0;
+    while (elapsed < ms) {
+      if (capturePausedRef.current) return false;
+      await new Promise((r) => setTimeout(r, Math.min(stepMs, ms - elapsed)));
+      elapsed += stepMs;
+    }
+    return !capturePausedRef.current;
+  };
+
   const runCaptureSequence = async () => {
     if (!sessionToken || capturingActive) return;
+    capturePausedRef.current = false;
+    setCapturePaused(false);
     setCapturingActive(true);
     setCaptureError(null);
     let wakeLock: { release: () => Promise<void> } | null = null;
@@ -704,10 +755,26 @@ export default function KioskPage() {
 
       for (let slot = 1; slot <= totalShots; slot++) {
         setCurrentSlot(slot);
-        for (let s = cdSec; s >= 1; s--) {
-          setCountdown(s);
-          if (soundOn) playBeep(s === 1 ? 880 : 660, 120, 0.2);
-          await new Promise((r) => setTimeout(r, 1000));
+        while (true) {
+          await waitWhilePaused();
+          let completedCountdown = true;
+          for (let s = cdSec; s >= 1; s--) {
+            if (capturePausedRef.current) {
+              completedCountdown = false;
+              break;
+            }
+            setCountdown(s);
+            if (soundOn) playBeep(s === 1 ? 880 : 660, 120, 0.2);
+            const ok = await sleepCheckPause(1000);
+            if (!ok) {
+              completedCountdown = false;
+              break;
+            }
+          }
+          if (completedCountdown && !capturePausedRef.current) {
+            break;
+          }
+          setCountdown(null);
         }
         setCountdown(null);
         setFlashOn(true);
@@ -730,8 +797,18 @@ export default function KioskPage() {
 
         if (slot < totalShots && gapSec > 0) {
           for (let g = gapSec; g >= 1; g--) {
+            if (capturePausedRef.current) {
+              setIntervalCountdown(null);
+              await waitWhilePaused();
+              break;
+            }
             setIntervalCountdown(g);
-            await new Promise((r) => setTimeout(r, 1000));
+            const ok = await sleepCheckPause(1000);
+            if (!ok) {
+              setIntervalCountdown(null);
+              await waitWhilePaused();
+              break;
+            }
           }
           setIntervalCountdown(null);
         }
@@ -744,6 +821,9 @@ export default function KioskPage() {
     } catch (err) {
       setCaptureError(err instanceof ApiError ? err.detail : err instanceof Error ? err.message : "촬영 중 오류가 발생했습니다.");
     } finally {
+      capturePausedRef.current = false;
+      setCapturePaused(false);
+      resumeResolverRef.current = null;
       setCapturingActive(false);
       setCountdown(null);
       setIntervalCountdown(null);
@@ -1053,7 +1133,7 @@ export default function KioskPage() {
             <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-2.5 text-xs text-stone-600">
               <div className="flex items-center gap-1.5 font-semibold text-stone-800">
                 <ShieldCheck className="w-4 h-4" />
-                <span>개인정보 수집·이용 안내 (보관기간: {statusData?.capture.retention_days ?? 14}일)</span>
+                <span>개인정보 수집·이용 안내 (보관기간: {statusData?.capture.retention_days ?? 16}일)</span>
               </div>
               <p className="leading-relaxed">{statusData?.capture.privacy_notice}</p>
               <label className="flex items-center gap-2.5 pt-1 text-sm font-semibold text-stone-900 cursor-pointer">
@@ -1179,6 +1259,24 @@ export default function KioskPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setShowGrid((g) => !g)}
+                    className={`min-h-[38px] px-2.5 py-1.5 border rounded-lg flex items-center gap-1 whitespace-nowrap ${showGrid ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}
+                    title="구도 가이드선 표시"
+                  >
+                    <Grid3x3 className="w-3.5 h-3.5 shrink-0" /> 가이드선
+                  </button>
+                  <select
+                    value={filterMode}
+                    onChange={(e) => setFilterMode(e.target.value as "none" | "bright" | "bw")}
+                    className="min-h-[38px] px-2.5 py-1.5 border border-stone-300 rounded-lg bg-white"
+                    title="촬영 톤 보정"
+                  >
+                    <option value="none">기본 톤</option>
+                    <option value="bright">밝게</option>
+                    <option value="bw">흑백</option>
+                  </select>
+                  <button
+                    type="button"
                     onClick={() => startCamera()}
                     className="min-h-[38px] px-2.5 py-1.5 border border-stone-300 rounded-lg flex items-center gap-1 whitespace-nowrap"
                   >
@@ -1223,9 +1321,33 @@ export default function KioskPage() {
                     muted
                     style={{
                       transform: `${camPrefs.mirror ? "scaleX(-1)" : ""} rotate(${camPrefs.rotation}deg)`,
+                      filter:
+                        filterMode === "bright"
+                          ? "brightness(1.14) contrast(1.04) saturate(1.05)"
+                          : filterMode === "bw"
+                          ? "grayscale(1) contrast(1.08)"
+                          : "none",
                     }}
                     className="w-full h-full object-cover"
                   />
+
+                  {showGrid && (
+                    <div className="absolute inset-0 pointer-events-none">
+                      <div className="absolute inset-y-0 left-1/3 w-px bg-white/35" />
+                      <div className="absolute inset-y-0 left-2/3 w-px bg-white/35" />
+                      <div className="absolute inset-x-0 top-1/3 h-px bg-white/35" />
+                      <div className="absolute inset-x-0 top-2/3 h-px bg-white/35" />
+                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 border border-white/60 rounded-full" />
+                    </div>
+                  )}
+
+                  {capturePaused && (
+                    <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-2 text-white pointer-events-none">
+                      <Pause className="w-10 h-10" />
+                      <span className="text-lg font-bold">{currentSlot}번째 컷 일시정지됨</span>
+                      <span className="text-xs text-stone-200">계속하기를 누르면 {currentSlot}컷 카운트다운을 다시 시작합니다</span>
+                    </div>
+                  )}
 
                   {countdown !== null && (
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -1269,13 +1391,30 @@ export default function KioskPage() {
                     </div>
                   </div>
 
-                  <button
-                    disabled={capturingActive}
-                    onClick={runCaptureSequence}
-                    className="w-full py-4 rounded-xl bg-stone-900 text-white font-bold text-lg sm:text-xl hover:bg-stone-800 disabled:opacity-50"
-                  >
-                    {capturingActive ? `${currentSlot}번째 컷 촬영 중...` : `${totalShots}컷 촬영 시작`}
-                  </button>
+                  {!capturingActive ? (
+                    <button
+                      onClick={runCaptureSequence}
+                      className="w-full py-4 rounded-xl bg-stone-900 text-white font-bold text-lg sm:text-xl hover:bg-stone-800"
+                    >
+                      {totalShots}컷 촬영 시작
+                    </button>
+                  ) : capturePaused ? (
+                    <button
+                      type="button"
+                      onClick={resumeCapture}
+                      className="w-full py-4 rounded-xl bg-emerald-700 text-white font-bold text-base sm:text-lg hover:bg-emerald-600 flex items-center justify-center gap-2"
+                    >
+                      <Play className="w-5 h-5" /> 다시 계속 ({currentSlot}컷 다시 카운트)
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={pauseCapture}
+                      className="w-full py-4 rounded-xl bg-amber-600 text-white font-bold text-base sm:text-lg hover:bg-amber-500 flex items-center justify-center gap-2"
+                    >
+                      <Pause className="w-5 h-5" /> 잠깐 일시정지
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -1399,6 +1538,42 @@ export default function KioskPage() {
                       })}
                     </div>
 
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setSelectedSlots((prev) => {
+                            const next = [...prev];
+                            const used = new Set(next.filter((x): x is number => x !== null));
+                            for (let i = 0; i < next.length; i++) {
+                              if (next[i] === null) {
+                                const candidate = Array.from({ length: totalShots }, (_, idx) => idx + 1).find(
+                                  (n) => !used.has(n) && Boolean(capturedPhotoUrls[n])
+                                );
+                                if (candidate !== undefined) {
+                                  next[i] = candidate;
+                                  used.add(candidate);
+                                }
+                              }
+                            }
+                            return next;
+                          });
+                        }}
+                        className="flex-1 py-2.5 px-3 rounded-lg border border-stone-300 bg-stone-50 text-xs font-semibold text-stone-800 hover:bg-stone-100"
+                      >
+                        빈 칸 자동 채우기
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || selectedSlots.every((s) => s === null)}
+                        onClick={() => setSelectedSlots([null, null, null, null])}
+                        className="py-2.5 px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-600 hover:bg-stone-50 disabled:opacity-40"
+                      >
+                        선택 초기화
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       disabled={busy || selectedSlots.some((s) => s === null)}
@@ -1427,8 +1602,16 @@ export default function KioskPage() {
               </p>
             </div>
 
-            <div className="max-w-sm mx-auto rounded-lg overflow-hidden border border-stone-200 bg-stone-100 aspect-[2/3]">
-              {previewUrl && <img src={previewUrl} alt="최종 네컷 미리보기" className="w-full h-full object-contain" />}
+            <div className="max-w-sm mx-auto space-y-2">
+              <div className="rounded-lg overflow-hidden border border-stone-200 bg-stone-100 aspect-[2/3]">
+                {previewUrl && <img src={previewUrl} alt="최종 네컷 미리보기" className="w-full h-full object-contain" />}
+              </div>
+              <div className="flex justify-end pr-1">
+                <div className="inline-flex items-center gap-1.5 text-xs text-stone-600 bg-stone-50 border border-stone-200 rounded-lg px-3 py-1.5">
+                  <span className="text-sm leading-none font-bold text-stone-800">↑</span>
+                  <span>우측 하단 QR로 완성본 사진 파일을 다운받을 수 있어요</span>
+                </div>
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
@@ -1489,15 +1672,17 @@ export default function KioskPage() {
             <CheckCircle2 className="w-14 h-14 mx-auto text-emerald-600" />
             <h2 className="text-2xl md:text-3xl font-extrabold">촬영이 완료되었습니다!</h2>
 
-            <div className="p-6 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-              <p className="text-sm font-semibold text-stone-500">인화 대기번호</p>
-              <p className="text-5xl md:text-6xl font-black tracking-tight text-stone-900">{orderResult.display_queue_no}</p>
-              <p className="text-base font-bold text-stone-700 pt-2">신청 인화 매수: {orderResult.requested_copies}장</p>
-              {orderResult.estimated_wait_seconds !== null && (
-                <p className="text-sm text-stone-500">예상 대기시간: {formatSecondsKo(orderResult.estimated_wait_seconds)}</p>
-              )}
+            <div className="p-6 rounded-xl bg-stone-900 text-white space-y-2 shadow-sm">
+              <p className="text-xs font-semibold tracking-wider text-stone-300">전광판에서 이 번호를 확인하세요</p>
+              <p className="text-5xl md:text-6xl font-black tracking-tight text-white">{orderResult.display_queue_no}</p>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3 text-sm text-stone-200">
+                <span>신청 인화 매수: <strong>{orderResult.requested_copies}장</strong></span>
+                {orderResult.estimated_wait_seconds !== null && (
+                  <span>· 예상 대기시간: <strong className="text-emerald-300">{formatSecondsKo(orderResult.estimated_wait_seconds)}</strong></span>
+                )}
+              </div>
               {orderResult.is_mock && (
-                <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 inline-block">
+                <p className="text-xs font-semibold text-amber-200 bg-amber-950/60 border border-amber-700 rounded px-2 py-1 inline-block mt-1">
                   모의 인쇄 모드로 접수됨
                 </p>
               )}
@@ -1519,7 +1704,15 @@ export default function KioskPage() {
       </main>
 
       {idleWarningLeft !== null && (
-        <div className="fixed inset-0 w-screen h-dvh z-[120] bg-black/60 flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              lastActivityRef.current = Date.now();
+              setIdleWarningLeft(null);
+            }
+          }}
+          className="fixed inset-0 w-screen h-dvh z-[120] bg-black/60 flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 text-center space-y-4 shadow-xl">
             <h3 className="text-lg font-bold text-stone-900">계속 이용하시겠습니까?</h3>
             <p className="text-sm text-stone-600">

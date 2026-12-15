@@ -8,6 +8,7 @@ from threading import Semaphore
 from typing import Dict, List, Tuple
 
 from fastapi import HTTPException, status
+import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.core.config import get_settings
@@ -52,6 +53,32 @@ def validate_and_save_capture(raw_bytes: bytes, dest_path: Path) -> Tuple[int, i
     dest_path.write_bytes(data)
     sha = hashlib.sha256(data).hexdigest()
     return w, h, sha
+
+
+def _make_share_qr_badge(share_url: str, badge_size: int = 120) -> Image.Image:
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=4,
+        border=2,
+    )
+    qr.add_data(share_url)
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color="black", back_color="white").convert("RGBA")
+    inner_size = badge_size - 16
+    qr_img = qr_img.resize((inner_size, inner_size), Image.Resampling.NEAREST)
+
+    badge = Image.new("RGBA", (badge_size, badge_size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(badge)
+    draw.rounded_rectangle(
+        [0, 0, badge_size - 1, badge_size - 1],
+        radius=12,
+        fill=(255, 255, 255, 245),
+        outline=(214, 211, 209, 255),
+        width=2,
+    )
+    badge.alpha_composite(qr_img, dest=(8, 8))
+    return badge
 
 
 def composite_four_cut(
@@ -100,6 +127,11 @@ def composite_four_cut(
                 if ov_rgba.size != (1200, 1800):
                     ov_rgba = ov_rgba.resize((1200, 1800), Image.Resampling.LANCZOS)
                 canvas_img.alpha_composite(ov_rgba)
+
+        # Stamp compact /share QR badge in bottom-right safe margin
+        share_url = f"{settings.BASE_URL.rstrip('/')}/share"
+        qr_badge = _make_share_qr_badge(share_url, badge_size=96)
+        canvas_img.alpha_composite(qr_badge, dest=(1200 - 40 - 96, 1800 - 40 - 96))
 
         final_rgb = canvas_img.convert("RGB")
         buf = io.BytesIO()

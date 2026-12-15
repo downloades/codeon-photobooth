@@ -59,6 +59,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
   const [pdfBatchId, setPdfBatchId] = useState<number | "">("");
   const [pdfLayout, setPdfLayout] = useState<"4" | "6" | "10">("4");
   const [pdfMode, setPdfMode] = useState<"duplex" | "front_only" | "back_only">("duplex");
+  const [pdfHeaderColor, setPdfHeaderColor] = useState(true);
   const [pdfPreview, setPdfPreview] = useState<{ ticket_count: number; void_count?: number; used_count?: number; sheet_count: number; pdf_page_count: number } | null>(null);
   const [showAlignTest, setShowAlignTest] = useState(false);
   const [configs, setConfigs] = useState<PrintConfig[]>([]);
@@ -221,6 +222,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
           ticket_ids: selectedIds,
           layout_type: pdfLayout,
           mode: pdfMode,
+          header_color: pdfHeaderColor,
         }),
       });
       setPdfPreview(res);
@@ -239,6 +241,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
           ticket_ids: selectedIds,
           layout_type: pdfLayout,
           mode: pdfMode,
+          header_color: pdfHeaderColor,
         }),
       });
       const url = URL.createObjectURL(blob);
@@ -303,7 +306,12 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
 
       {/* Ticket Issuance Modal */}
       {showIssueModal && admin.role === "super_admin" && createPortal(
-        <div className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowIssueModal(false);
+          }}
+          className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
           <form onSubmit={handleIssueBatch} className="my-auto w-full max-w-lg bg-white border border-stone-200 rounded-xl p-7 space-y-5 shadow-xl">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">티켓 일괄 발급</h3>
@@ -373,7 +381,12 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
 
       {/* A4 Duplex PDF Modal */}
       {showPdfPanel && createPortal(
-        <div className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowPdfPanel(false);
+          }}
+          className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
           <div className="my-auto w-full max-w-5xl bg-white border border-stone-300 rounded-xl p-7 sm:p-8 space-y-5 shadow-xl">
             <div className="flex items-center justify-between">
               <div>
@@ -429,6 +442,17 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                 <option value="back_only">뒷면만 출력</option>
               </select>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-xs text-stone-700">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+              <input
+                type="checkbox"
+                checked={pdfHeaderColor}
+                onChange={(e) => setPdfHeaderColor(e.target.checked)}
+              />
+              상단 연한 파스텔 색상 랜덤 적용
+            </label>
           </div>
 
           {activeCfg && admin.role === "super_admin" && (
@@ -531,7 +555,12 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
 
       {/* Visual Alignment Test Modal (No PDF download) */}
       {showAlignTest && activeCfg && createPortal(
-        <div className="fixed inset-0 w-screen h-dvh z-[60] bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAlignTest(false);
+          }}
+          className="fixed inset-0 w-screen h-dvh z-[60] bg-black/60 flex items-center justify-center p-4 overflow-y-auto"
+        >
           <div className="my-auto w-full max-w-4xl bg-white border border-stone-300 rounded-xl p-6 sm:p-7 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <div>

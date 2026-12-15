@@ -90,6 +90,7 @@ class PdfRequest(BaseModel):
     ticket_ids: List[int] = Field(default_factory=list)
     layout_type: str = Field(default="4", pattern="^(4|6|10)$")
     mode: str = Field(default="duplex", pattern="^(duplex|front_only|back_only)$")
+    header_color: bool = True
 
 
 class BulkActionRequest(BaseModel):
@@ -518,6 +519,7 @@ def download_tickets_pdf(
         mode=payload.mode,
         front_offset_x_mm=float(fo.get("x", 0.0)),
         front_offset_y_mm=float(fo.get("y", 0.0)),
+        header_color=payload.header_color,
     )
     admin, _ = auth
     log_audit(
@@ -599,6 +601,24 @@ def get_ticket_detail(
         }
         for j in (t.print_order.jobs if t.print_order else [])
     ]
+    captured = (
+        db.query(CapturedPhoto)
+        .filter(CapturedPhoto.session_id == t.capture_session.id)
+        .order_by(CapturedPhoto.attempt_no.asc(), CapturedPhoto.slot_index.asc())
+        .all()
+        if t.capture_session
+        else []
+    )
+    data["captured_photos"] = [
+        {
+            "id": cp.id,
+            "attempt_no": cp.attempt_no,
+            "slot_index": cp.slot_index,
+            "is_selected": cp.is_selected,
+            "url": f"/api/admin/tickets/{t.id}/captured-photos/{cp.id}",
+        }
+        for cp in captured
+    ]
     return data
 
 
@@ -646,6 +666,29 @@ def get_ticket_photo(
     if not fp:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="최종 사진이 없습니다.")
     path = safe_join(get_settings().storage_path, fp.file_path)
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="사진 파일을 찾을 수 없습니다.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{ticket_id}/captured-photos/{photo_id}")
+def get_ticket_captured_photo(
+    ticket_id: int,
+    photo_id: int,
+    _auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    cs = db.query(CaptureSession).filter(CaptureSession.ticket_id == ticket_id).first()
+    cp = (
+        db.query(CapturedPhoto)
+        .filter(CapturedPhoto.id == photo_id, CapturedPhoto.session_id == cs.id)
+        .first()
+        if cs
+        else None
+    )
+    if not cp or not cp.file_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="원본 컷 사진을 찾을 수 없습니다.")
+    path = safe_join(get_settings().storage_path, cp.file_path)
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="사진 파일을 찾을 수 없습니다.")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -816,6 +859,28 @@ def _cleanup_ticket_files_and_delete(db: Session, t: Ticket, storage: Path) -> N
     db.delete(t)
 
 
+def _cleanup_empty_batches(db: Session) -> None:
+    """Remove empty batches (excluding system test batch) and reset sequence if none remain."""
+    db.flush()
+    active_batch_ids = {row[0] for row in db.query(Ticket.batch_id).distinct().all()}
+    empty_batches = (
+        db.query(TicketBatch)
+        .filter(TicketBatch.name != "__SYSTEM_TEST_PRINT__")
+        .all()
+    )
+    for b in empty_batches:
+        if b.id not in active_batch_ids:
+            db.delete(b)
+    db.flush()
+    if db.query(TicketBatch).count() == 0:
+        try:
+            from sqlalchemy import text
+
+            db.execute(text("DELETE FROM sqlite_sequence WHERE name = 'ticket_batches'"))
+        except Exception:
+            pass
+
+
 @router.delete("/{ticket_id}")
 def delete_ticket_permanently(
     ticket_id: int,
@@ -851,6 +916,7 @@ def delete_ticket_permanently(
 
         mgmt = t.management_no
         _cleanup_ticket_files_and_delete(db, t, storage)
+        _cleanup_empty_batches(db)
         log_audit(
             db,
             actor_type=admin.role,
@@ -914,6 +980,8 @@ def bulk_ticket_action(
                     db.add(RetiredIdentifier(kind=kind, value=val))
             _cleanup_ticket_files_and_delete(db, t, storage)
             updated += 1
+    if payload.action == "delete" and updated > 0:
+        _cleanup_empty_batches(db)
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action=f"bulk_{payload.action}", detail={"count": updated})
     db.commit()
     return {"ok": True, "updated": updated}

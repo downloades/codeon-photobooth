@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Eye, Flag, Lock, PhoneCall, Search } from "lucide-react";
+import { CheckCircle2, Download, Eye, Flag, Lock, PhoneCall, Search } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
 import { AdminUser, TicketRow } from "./AdminTypes";
 
+interface CapturedPhotoRow {
+  id: number;
+  attempt_no: number;
+  slot_index: number;
+  is_selected: boolean;
+  url: string;
+}
+
 interface TicketDetail extends TicketRow {
   notes: { id: number; content: string; is_important: boolean; created_at: string }[];
   contacts: { id: number; contact_status: string; note: string | null; created_at: string }[];
+  captured_photos?: CapturedPhotoRow[];
 }
 
 export default function ClaimAndRecordsTab({
@@ -34,6 +43,23 @@ export default function ClaimAndRecordsTab({
   const [noteImportant, setNoteImportant] = useState(false);
   const [contactStatus, setContactStatus] = useState("contacted");
   const [contactNote, setContactNote] = useState("");
+  const [zoomPhoto, setZoomPhoto] = useState<{ url: string; title: string; filename: string } | null>(null);
+
+  const downloadImage = async (url: string, filename: string) => {
+    try {
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error("다운로드 실패");
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      toast("사진 다운로드에 실패했습니다.", "error");
+    }
+  };
 
   const searchTickets = useCallback(async () => {
     const params = new URLSearchParams({ page: "1", page_size: "2000", sort: "management_no" });
@@ -306,11 +332,34 @@ export default function ClaimAndRecordsTab({
 
             {/* Photo & Claim */}
             <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-5 items-start">
-              <div className="aspect-[2/3] bg-stone-100 border border-stone-200 rounded-lg overflow-hidden flex items-center justify-center">
-                {detail.has_final_photo ? (
-                  <img src={`/api/admin/tickets/${detail.id}/photo`} alt="최종 사진" className="w-full h-full object-contain" />
-                ) : (
-                  <span className="text-xs text-stone-400">사진 없음</span>
+              <div className="space-y-2">
+                <div className="aspect-[2/3] bg-stone-100 border border-stone-200 rounded-lg overflow-hidden flex items-center justify-center">
+                  {detail.has_final_photo ? (
+                    <img
+                      src={`/api/admin/tickets/${detail.id}/photo`}
+                      alt="최종 사진"
+                      onClick={() =>
+                        setZoomPhoto({
+                          url: `/api/admin/tickets/${detail.id}/photo`,
+                          title: `${detail.management_no} · 완성본 4컷`,
+                          filename: `${detail.management_no}_final_4cut.jpg`,
+                        })
+                      }
+                      className="w-full h-full object-contain cursor-pointer hover:opacity-90 transition"
+                      title="클릭하여 크게 보기"
+                    />
+                  ) : (
+                    <span className="text-xs text-stone-400">사진 없음</span>
+                  )}
+                </div>
+                {detail.has_final_photo && (
+                  <button
+                    type="button"
+                    onClick={() => downloadImage(`/api/admin/tickets/${detail.id}/photo`, `${detail.management_no}_final_4cut.jpg`)}
+                    className="w-full py-1.5 px-2.5 border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 hover:bg-stone-50 flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> 완성본 4컷 다운로드
+                  </button>
                 )}
               </div>
 
@@ -398,6 +447,59 @@ export default function ClaimAndRecordsTab({
                 </form>
               </div>
             </div>
+
+            {/* Captured Raw Cuts (6-cut etc.) */}
+            {detail.captured_photos && detail.captured_photos.length > 0 && (
+              <div className="p-4 border border-stone-200 rounded-lg space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-sm">촬영 원본 컷 ({detail.captured_photos.length}컷)</h4>
+                  <span className="text-xs text-stone-500">클릭하면 크게 볼 수 있습니다.</span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {detail.captured_photos.map((cp) => {
+                    const cutFilename = `${detail.management_no}_${cp.attempt_no > 1 ? `try${cp.attempt_no}_` : ""}cut_${cp.slot_index}.jpg`;
+                    return (
+                      <div
+                        key={cp.id}
+                        className={`group relative rounded-lg overflow-hidden border text-left transition ${
+                          cp.is_selected ? "border-emerald-500 ring-1 ring-emerald-500" : "border-stone-200 hover:border-stone-400"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomPhoto({
+                              url: cp.url,
+                              title: `${detail.management_no} · ${cp.attempt_no > 1 ? `${cp.attempt_no}차 ` : ""}${cp.slot_index}컷${cp.is_selected ? " (선택됨)" : ""}`,
+                              filename: cutFilename,
+                            })
+                          }
+                          className="w-full text-left block"
+                        >
+                          <div className="aspect-[3/4] bg-stone-100">
+                            <img src={cp.url} alt={`${cp.slot_index}컷`} className="w-full h-full object-cover" />
+                          </div>
+                        </button>
+                        <div className="px-1.5 py-1 bg-white text-[11px] font-semibold flex items-center justify-between gap-1">
+                          <span className="truncate">
+                            {cp.attempt_no > 1 ? `${cp.attempt_no}차 ` : ""}
+                            {cp.slot_index}컷{cp.is_selected ? " ✓" : ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => downloadImage(cp.url, cutFilename)}
+                            className="p-0.5 rounded text-stone-500 hover:text-stone-900 hover:bg-stone-100 shrink-0"
+                            title={`${cp.slot_index}컷 다운로드`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -406,6 +508,36 @@ export default function ClaimAndRecordsTab({
         </div>
       )}
       </div>
+
+      {zoomPhoto && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setZoomPhoto(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+        >
+          <div className="max-w-2xl w-full bg-white rounded-xl overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2">
+              <span className="font-bold text-sm">{zoomPhoto.title}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadImage(zoomPhoto.url, zoomPhoto.filename)}
+                  className="text-xs px-2.5 py-1 bg-stone-900 text-white rounded hover:bg-stone-800 flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" /> 다운로드
+                </button>
+                <button type="button" onClick={() => setZoomPhoto(null)} className="text-xs px-2.5 py-1 border border-stone-300 rounded hover:bg-stone-50">
+                  닫기
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-stone-950 flex items-center justify-center max-h-[80dvh]">
+              <img src={zoomPhoto.url} alt={zoomPhoto.title} className="max-h-[74dvh] w-auto object-contain rounded" />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

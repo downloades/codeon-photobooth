@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import PasswordInput from "../components/ui/PasswordInput";
 import {
+  BarChart3,
   Frame as FrameIcon,
   LayoutDashboard,
   LogOut,
@@ -19,10 +20,11 @@ import ClaimAndRecordsTab from "../components/admin/ClaimAndRecordsTab";
 import DashboardTab from "../components/admin/DashboardTab";
 import InventoryTab from "../components/admin/InventoryTab";
 import PrintQueueTab from "../components/admin/PrintQueueTab";
+import StatsTab from "../components/admin/StatsTab";
 import { EquipmentAndErrorsSubTab, FramesSubTab, SettingsAndStatsSubTab, SystemResetSubTab } from "../components/admin/SystemOpsTab";
 import TicketsTab from "../components/admin/TicketsTab";
 
-type MenuKey = "dashboard" | "tickets" | "claim" | "print" | "inventory" | "frames" | "ops";
+type MenuKey = "dashboard" | "tickets" | "claim" | "print" | "inventory" | "frames" | "stats" | "ops";
 
 const MENU_ITEMS: { key: MenuKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: "dashboard", label: "대시보드", icon: LayoutDashboard },
@@ -31,6 +33,7 @@ const MENU_ITEMS: { key: MenuKey; label: string; icon: React.ComponentType<{ cla
   { key: "print", label: "인화 관리", icon: Printer },
   { key: "inventory", label: "재고 관리", icon: Package },
   { key: "frames", label: "프레임 관리", icon: FrameIcon },
+  { key: "stats", label: "통계 리포트", icon: BarChart3 },
   { key: "ops", label: "점검 · 설정", icon: Settings },
 ];
 
@@ -44,6 +47,7 @@ export default function AdminPage() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MenuKey>("dashboard");
   const [opsSubTab, setOpsSubTab] = useState<"equipment" | "errors" | "logs" | "settings" | "reset">("equipment");
+  const [tabVisitNonce, setTabVisitNonce] = useState(0);
   const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCompact, setIsCompact] = useState<boolean>(() =>
@@ -206,6 +210,9 @@ export default function AdminPage() {
                 key={key}
                 onClick={() => {
                   setActiveTab(key);
+                  setOpsSubTab("equipment");
+                  setSelectedTicketId(null);
+                  setTabVisitNonce((n) => n + 1);
                   setMobileMenuOpen(false);
                 }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
@@ -232,7 +239,7 @@ export default function AdminPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-8 overflow-x-auto overflow-y-auto">
+      <main key={`${activeTab}-${tabVisitNonce}`} className="flex-1 min-w-0 p-3 sm:p-4 lg:p-8 overflow-x-auto overflow-y-auto">
         {activeTab === "dashboard" && <DashboardTab admin={admin} />}
         {activeTab === "tickets" && (
           <TicketsTab
@@ -249,6 +256,7 @@ export default function AdminPage() {
         {activeTab === "print" && <PrintQueueTab admin={admin} />}
         {activeTab === "inventory" && <InventoryTab admin={admin} />}
         {activeTab === "frames" && <FramesSubTab admin={admin} />}
+        {activeTab === "stats" && <StatsTab />}
         {activeTab === "ops" && (
           <div className="space-y-6">
             <div className="flex flex-wrap gap-2">

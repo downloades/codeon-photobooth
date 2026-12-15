@@ -295,6 +295,20 @@ export default function DisplayBoardPage() {
         </div>
       )}
 
+      {data && (data.operation_status === "paused" || data.operation_status === "closed") && (
+        <div
+          className={`mt-4 px-5 py-3.5 rounded-xl border text-center font-bold text-base md:text-lg ${
+            data.operation_status === "closed"
+              ? "bg-red-950/70 border-red-700 text-red-100"
+              : "bg-amber-950/70 border-amber-700 text-amber-100"
+          }`}
+        >
+          {data.operation_status === "closed"
+            ? "오늘 포토부스 신규 촬영 접수가 종료되었습니다. (이미 인화된 사진은 계속 수령 가능합니다)"
+            : "잠시 포토부스 운영 준비 중입니다. 안내 방송 또는 운영진의 안내를 기다려 주세요."}
+        </div>
+      )}
+
       <main className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
         {/* 수령 가능 */}
         <section className="bg-stone-900 border border-emerald-800/70 rounded-xl p-6 flex flex-col">
@@ -373,6 +387,11 @@ export default function DisplayBoardPage() {
           </div>
         </section>
       </main>
+
+      <footer className="mt-5 px-5 py-3 rounded-xl bg-stone-900 border border-stone-800 flex flex-wrap items-center justify-between gap-2 text-xs md:text-sm text-stone-300">
+        <span>📢 사진 수령 시 <strong className="text-white">실물 티켓</strong>을 운영진에게 보여주세요.</span>
+        <span>완성본 사진 파일 저장: <strong className="text-emerald-300">photo.cdoeroom.cloud/share</strong></span>
+      </footer>
 
       {/* Initial startup notice to unlock Chrome autoplay speechSynthesis */}
       {!audioUnlocked && (

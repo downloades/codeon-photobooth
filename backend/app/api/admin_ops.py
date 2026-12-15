@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from openpyxl import Workbook
 from pydantic import BaseModel, Field
-from sqlalchemy import asc, desc, func
+from sqlalchemy import asc, desc, func, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
@@ -721,6 +721,125 @@ def get_operation_stats(
     }
 
 
+@router.get("/api/admin/stats/report")
+def get_detailed_stats_report(
+    include_test: bool = Query(default=False),
+    auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    base = get_operation_stats(include_test=include_test, _auth=auth, db=db)
+
+    try:
+        kst = ZoneInfo("Asia/Seoul")
+    except Exception:
+        kst = timezone(timedelta(hours=9), name="KST")
+
+    # Frame breakdown with sheets
+    fr_q = (
+        db.query(
+            Frame.name,
+            func.count(CaptureSession.id),
+            func.coalesce(func.sum(PrintOrder.requested_copies), 0),
+        )
+        .join(CaptureSession, CaptureSession.frame_id == Frame.id)
+        .join(Ticket, CaptureSession.ticket_id == Ticket.id)
+        .outerjoin(PrintOrder, PrintOrder.ticket_id == Ticket.id)
+        .filter(Ticket.capture_status == "completed")
+    )
+    if not include_test:
+        fr_q = fr_q.filter(Ticket.is_test.is_(False))
+    frame_rows = fr_q.group_by(Frame.id).order_by(func.count(CaptureSession.id).desc()).all()
+    total_frame_uses = sum(int(r[1]) for r in frame_rows) or 1
+    frames_detailed = [
+        {
+            "frame_name": name,
+            "count": int(cnt),
+            "percentage": round((int(cnt) / total_frame_uses) * 100, 1),
+            "sheets": int(sheets or 0),
+        }
+        for name, cnt, sheets in frame_rows
+    ]
+
+    # Hourly trend (KST)
+    sess_q = db.query(CaptureSession, Ticket).join(Ticket, CaptureSession.ticket_id == Ticket.id).filter(Ticket.capture_status == "completed")
+    if not include_test:
+        sess_q = sess_q.filter(Ticket.is_test.is_(False))
+    hourly_map: Dict[int, Dict[str, int]] = {}
+    for cs, t in sess_q.all():
+        dt = cs.completed_at or cs.created_at
+        if dt:
+            dt_kst = (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).astimezone(kst)
+            h = dt_kst.hour
+            bucket = hourly_map.setdefault(h, {"captures": 0, "sheets": 0})
+            bucket["captures"] += 1
+            if t.print_order:
+                bucket["sheets"] += int(t.print_order.requested_copies or 0)
+    hourly = [
+        {"hour": f"{h:02d}시", "captures": hourly_map[h]["captures"], "sheets": hourly_map[h]["sheets"]}
+        for h in sorted(hourly_map.keys())
+    ]
+
+    # /share lookup & download stats from AuditLog
+    import json as _json
+
+    lookup_logs = db.query(AuditLog).filter(AuditLog.action == "share_lookup").order_by(AuditLog.id.desc()).all()
+    lookup_matched = 0
+    recent_lookups = []
+    for lg in lookup_logs:
+        try:
+            d = _json.loads(lg.detail_json or "{}")
+            matched_cnt = int(d.get("matched_count", 0))
+            if matched_cnt > 0:
+                lookup_matched += 1
+            if len(recent_lookups) < 20:
+                recent_lookups.append(
+                    {
+                        "student_id": lg.actor_id or "-",
+                        "matched_count": matched_cnt,
+                        "ip": d.get("ip") or lg.ip_address or "-",
+                        "internal_ip": d.get("internal_ip") or "-",
+                        "forwarded_for": d.get("forwarded_for") or "-",
+                        "client_uuid": d.get("client_uuid") or "-",
+                        "created_at": lg.created_at.isoformat(),
+                    }
+                )
+        except Exception:
+            pass
+    dl_logs = db.query(AuditLog).filter(AuditLog.action == "share_download").order_by(AuditLog.id.desc()).all()
+    recent_downloads = []
+    for lg in dl_logs[:20]:
+        try:
+            d = _json.loads(lg.detail_json or "{}")
+        except Exception:
+            d = {}
+        recent_downloads.append(
+            {
+                "management_no": lg.target_id or "-",
+                "ip": d.get("ip") or lg.ip_address or "-",
+                "internal_ip": d.get("internal_ip") or "-",
+                "forwarded_for": d.get("forwarded_for") or "-",
+                "client_uuid": d.get("client_uuid") or "-",
+                "created_at": lg.created_at.isoformat(),
+            }
+        )
+
+    error_count = db.query(func.count(ErrorLog.id)).scalar() or 0
+
+    return {
+        "summary": base,
+        "frames": frames_detailed,
+        "hourly": hourly,
+        "share": {
+            "lookup_count": len(lookup_logs),
+            "lookup_matched_count": lookup_matched,
+            "download_count": len(dl_logs),
+            "recent_downloads": recent_downloads,
+            "recent_lookups": recent_lookups,
+        },
+        "error_count": int(error_count),
+    }
+
+
 @router.get("/api/admin/export")
 def export_data(
     fmt: str = Query(default="xlsx", pattern="^(xlsx|csv)$"),
@@ -1253,6 +1372,32 @@ def system_database_reset(
                 db.query(AuditLog).delete()
 
             db.flush()
+
+            try:
+                seq_tables: List[str] = []
+                if do_print_queue:
+                    seq_tables.extend(["print_orders", "print_jobs", "print_job_units", "print_job_events", "claim_records"])
+                if do_tickets:
+                    seq_tables.extend([
+                        "ticket_batches",
+                        "tickets",
+                        "capture_sessions",
+                        "captured_photos",
+                        "final_photos",
+                        "recipients",
+                        "admin_notes",
+                        "contact_records",
+                        "ticket_reissues",
+                    ])
+                if do_frames:
+                    seq_tables.append("frames")
+                if do_logs:
+                    seq_tables.extend(["error_logs", "audit_logs"])
+                if seq_tables:
+                    placeholders = ", ".join(f"'{t}'" for t in seq_tables)
+                    db.execute(text(f"DELETE FROM sqlite_sequence WHERE name IN ({placeholders})"))
+            except Exception:
+                pass
 
         # File cleanup outside DB lock
         if do_tickets:

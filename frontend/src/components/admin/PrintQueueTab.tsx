@@ -524,7 +524,12 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
 
       {/* QA-02 Unified Confirmation Modal */}
       {confirmModal && (
-        <div className="fixed inset-0 !mt-0 bg-black/50 flex items-center justify-center p-4 z-50">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmModal(null);
+          }}
+          className="fixed inset-0 !mt-0 bg-black/50 flex items-center justify-center p-4 z-50"
+        >
           <form onSubmit={submitConfirmModal} className="w-full max-w-md bg-white rounded-xl border border-stone-200 p-6 space-y-4">
             <h3 className="text-lg font-bold">
               {confirmModal.manual ? "수동 출력 확인" : "실물 출력 확인"} — {confirmModal.queueNo} (작업 #{confirmModal.job.job_id})

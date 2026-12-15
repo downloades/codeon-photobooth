@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import random
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -19,6 +20,16 @@ from app.models import Ticket, TicketPrintConfig
 _FONTS_REGISTERED = False
 _FONT_REGULAR = "Helvetica"
 _FONT_BOLD = "Helvetica-Bold"
+
+_PASTEL_HEADER_PALETTE: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = [
+    ((0.90, 0.96, 1.00), (0.78, 0.89, 0.97)),  # sky blue
+    ((0.90, 0.98, 0.95), (0.76, 0.91, 0.85)),  # mint
+    ((0.94, 0.92, 0.99), (0.83, 0.79, 0.94)),  # lavender
+    ((1.00, 0.94, 0.90), (0.96, 0.83, 0.76)),  # peach
+    ((0.99, 0.97, 0.89), (0.93, 0.88, 0.74)),  # buttercream
+    ((0.99, 0.92, 0.95), (0.94, 0.80, 0.86)),  # rose
+    ((0.91, 0.94, 1.00), (0.79, 0.84, 0.96)),  # periwinkle
+]
 
 
 def _ensure_korean_fonts() -> Tuple[str, str]:
@@ -135,6 +146,7 @@ def _draw_front_cell(
     font_reg: str,
     font_bold: str,
     show_cut_lines: bool,
+    header_color: bool = True,
 ) -> None:
     if show_cut_lines:
         _draw_cut_lines(c, x, y, w, h)
@@ -151,18 +163,20 @@ def _draw_front_cell(
     inner_w = w - 2 * pad
     inner_h = h - 2 * pad
 
-    # Subtle sky-blue header tint clipped inside the rounded border
-    header_h = (11.8 * mm) if is_compact else (14.5 * mm if is_med else 17.5 * mm)
-    clip_path = c.beginPath()
-    clip_path.roundRect(inner_x, inner_y, inner_w, inner_h, 2.5 * mm)
-    c.saveState()
-    c.clipPath(clip_path, stroke=0, fill=0)
-    c.setFillColorRGB(0.90, 0.96, 1.0)
-    c.rect(inner_x, inner_y + inner_h - header_h, inner_w, header_h, stroke=0, fill=1)
-    c.setStrokeColorRGB(0.78, 0.89, 0.97)
-    c.setLineWidth(0.5)
-    c.line(inner_x, inner_y + inner_h - header_h, inner_x + inner_w, inner_y + inner_h - header_h)
-    c.restoreState()
+    if header_color:
+        # Subtle random pastel header tint clipped inside the rounded border
+        fill_rgb, line_rgb = random.choice(_PASTEL_HEADER_PALETTE)
+        header_h = (11.8 * mm) if is_compact else (14.5 * mm if is_med else 17.5 * mm)
+        clip_path = c.beginPath()
+        clip_path.roundRect(inner_x, inner_y, inner_w, inner_h, 2.5 * mm)
+        c.saveState()
+        c.clipPath(clip_path, stroke=0, fill=0)
+        c.setFillColorRGB(*fill_rgb)
+        c.rect(inner_x, inner_y + inner_h - header_h, inner_w, header_h, stroke=0, fill=1)
+        c.setStrokeColorRGB(*line_rgb)
+        c.setLineWidth(0.5)
+        c.line(inner_x, inner_y + inner_h - header_h, inner_x + inner_w, inner_y + inner_h - header_h)
+        c.restoreState()
 
     c.setStrokeColorRGB(0.15, 0.15, 0.17)
     c.setLineWidth(0.9)
@@ -328,26 +342,27 @@ def _draw_back_cell(
         c.line(x + pad + 4 * mm, cur_y, x + w - pad - 4 * mm, cur_y)
         cur_y -= (6.0 * mm if not is_med else 4.3 * mm)
 
-        c.setFont(font_bold, 10.0 if not is_med else 8.2)
+        c.setFont(font_bold, 11.2 if not is_med else 8.8)
         c.drawCentredString(cx, cur_y, "이용 시 유의사항")
-        cur_y -= (5.2 * mm if not is_med else 3.8 * mm)
+        cur_y -= (5.8 * mm if not is_med else 4.0 * mm)
 
         notices = [
             "· 티켓 1장당 한 팀 이용 가능 (재사용 불가)",
             "· 사진을 받을 때 실물 티켓을 운영진에게 보여주세요.",
+            "· 완성 사진은 photo.cdoeroom.cloud/share 에서 다운 가능",
             "· 문제가 발생하면 운영진에게 문의해 주세요.",
         ]
-        c.setFont(font_reg, 8.8 if not is_med else 7.0)
+        c.setFont(font_reg, 9.5 if not is_med else 7.4)
         for nt in notices:
-            c.drawString(x + pad + 5 * mm, cur_y, nt)
-            cur_y -= (4.6 * mm if not is_med else 3.4 * mm)
+            c.drawString(x + pad + 4.5 * mm, cur_y, nt)
+            cur_y -= (5.2 * mm if not is_med else 3.7 * mm)
 
         div_y = y + pad + (31 * mm if not is_med else 22 * mm)
         c.setStrokeColorRGB(0.8, 0.8, 0.82)
         c.line(x + pad + 4 * mm, div_y, x + w - pad - 4 * mm, div_y)
 
         # Left: 티켓 관리번호 | Right: 공개 대기번호 필기 영역 (QA-11)
-        left_cx = x + w * 0.30
+        left_cx = x + w * 0.27
         c.setFont(font_reg, 8.2 if not is_med else 7.0)
         c.setFillColorRGB(0.35, 0.35, 0.4)
         c.drawCentredString(left_cx, div_y - 5.0 * mm, "티켓 관리번호")
@@ -355,14 +370,14 @@ def _draw_back_cell(
         c.setFont(font_bold, 13.5 if not is_med else 10.8)
         c.drawCentredString(left_cx, div_y - 11.5 * mm, ticket.management_no)
 
-        box_w = 34 * mm if not is_med else 28 * mm
+        box_w = 38 * mm if not is_med else 30 * mm
         box_h = 14.5 * mm if not is_med else 11 * mm
-        box_x = x + w - pad - box_w - 4 * mm
+        box_x = x + w - pad - box_w - 3.5 * mm
         box_y = div_y - box_h - 3 * mm
         c.setStrokeColorRGB(0.25, 0.25, 0.28)
         c.setLineWidth(0.8)
         c.roundRect(box_x, box_y, box_w, box_h, 2 * mm, stroke=1, fill=0)
-        c.setFont(font_reg, 7.6 if not is_med else 6.6)
+        c.setFont(font_reg, 7.2 if not is_med else 6.2)
         c.drawString(box_x + 2.5 * mm, box_y + box_h - 4.2 * mm, "공개 대기번호 (운영진 기입)")
         c.setFont(font_bold, 11.5 if not is_med else 9.5)
         c.drawRightString(box_x + box_w - 3 * mm, box_y + 2.5 * mm, "번")
@@ -381,6 +396,7 @@ def generate_tickets_pdf(
     base_url: Optional[str] = None,
     front_offset_x_mm: float = 0.0,
     front_offset_y_mm: float = 0.0,
+    header_color: bool = True,
 ) -> bytes:
     font_reg, font_bold = _ensure_korean_fonts()
     resolved_base_url = base_url or get_settings().BASE_URL
@@ -405,7 +421,18 @@ def generate_tickets_pdf(
                     cfg, col, row, cols, rows, offset_x_mm=front_offset_x_mm, offset_y_mm=front_offset_y_mm
                 )
                 _draw_front_cell(
-                    c, ticket, x, y, w, h, cfg.layout_type, resolved_base_url, font_reg, font_bold, cfg.show_cut_lines
+                    c,
+                    ticket,
+                    x,
+                    y,
+                    w,
+                    h,
+                    cfg.layout_type,
+                    resolved_base_url,
+                    font_reg,
+                    font_bold,
+                    cfg.show_cut_lines,
+                    header_color=header_color,
                 )
             c.showPage()
 

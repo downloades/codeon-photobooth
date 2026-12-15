@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api import admin_ops, auth, frames, kiosk, print_agent, tickets
+from app.api import admin_ops, auth, frames, kiosk, print_agent, share, tickets
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.reset_lock import is_db_resetting
@@ -67,7 +67,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Capture-Session", "X-Display-Token"],
+        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Capture-Session", "X-Display-Token", "X-Client-UUID"],
     )
 
     app.include_router(auth.router)
@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(frames.router)
     app.include_router(print_agent.router)
     app.include_router(admin_ops.router)
+    app.include_router(share.router)
 
     @app.get("/api/health")
     def health():

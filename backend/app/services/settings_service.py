@@ -47,9 +47,9 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "print_queue_auto_paused_paper": False,
     "pending_sheets_warning_threshold": 30,
     # 개인정보 설정
-    "privacy_notice": "수집된 이름·학번·전화번호 및 촬영 사진은 인화물 본인 확인과 미수령·인화 오류 안내 목적으로만 사용되며 보관 기간 종료 후 지체 없이 파기됩니다.",
+    "privacy_notice": "수집된 이름·학번·전화번호 및 촬영 사진은 인화물 본인 확인, 미수령·인화 오류 안내 및 전용 웹(/share)을 통한 본인 완성본 사진 조회·다운로드 목적으로만 사용되며 보관 기간 종료 후 지체 없이 파기됩니다.",
     "consent_version": "2026.1",
-    "retention_days": 14,
+    "retention_days": 16,
     "reauth_ttl_seconds": 60,
     # 시스템 설정
     "poll_queue_ms": 1000,
@@ -59,7 +59,7 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "agent_heartbeat_ms": 5000,
     "display_device_token": get_settings().DISPLAY_DEVICE_TOKEN,
     "display_callout_seconds": 5,
-    "display_ready_keep_minutes": 5,
+    "display_ready_keep_minutes": 0,
     "display_hide_on_claim": True,
     "display_show_test_orders": True,
     "display_voice_name": "",
