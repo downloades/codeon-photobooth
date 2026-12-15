@@ -720,10 +720,16 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                     <button onClick={() => onSelectTicket(t.id)} className="font-bold text-stone-900 hover:underline">
                       {t.management_no}
                     </button>
-                    <div className="text-xs text-stone-500">
-                      {t.display_queue_no && t.display_queue_no !== "TEST" ? `대기 ${t.display_queue_no}` : "-"}
-                      {t.is_test && <span className="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold">테스트 전용</span>}
-                      {t.is_claim_only && <span className="ml-1 px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold">수령전용</span>}
+                    <div className="text-xs text-stone-500 flex flex-wrap items-center gap-1 mt-0.5">
+                      <span>{t.display_queue_no && t.display_queue_no !== "TEST" ? `대기 ${t.display_queue_no}` : "-"}</span>
+                      {t.is_test && <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold">테스트 전용</span>}
+                      {t.is_claim_only && <span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold">수령전용</span>}
+                      {(t.is_important || t.has_important_note) && (
+                        <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">중요</span>
+                      )}
+                      {t.is_lost && (
+                        <span className="px-1.5 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded font-semibold">분실</span>
+                      )}
                     </div>
                   </td>
                   <td className="p-3 text-xs text-stone-700 font-medium">{t.batch_name || "-"}</td>

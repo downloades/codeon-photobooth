@@ -147,11 +147,12 @@ export default function ClaimAndRecordsTab({
     });
     setNoteInput("");
     setNoteImportant(false);
-    loadDetail(detail.id);
+    await Promise.all([loadDetail(detail.id), searchTickets()]);
   };
 
   const handleToggleFlag = async (flag: "is_important" | "is_lost") => {
     if (!detail) return;
+    const nextVal = !detail[flag];
     try {
       if (flag === "is_lost" && detail.is_lost) {
         const pw = await webPrompt("티켓 분실 상태를 해제하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
@@ -160,13 +161,14 @@ export default function ClaimAndRecordsTab({
       }
       await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
         method: "PATCH",
-        body: JSON.stringify({ [flag]: !detail[flag] }),
+        body: JSON.stringify({ [flag]: nextVal }),
       });
+      setDetail((prev) => (prev ? { ...prev, [flag]: nextVal } : prev));
+      setResults((prev) => prev.map((r) => (r.id === detail.id ? { ...r, [flag]: nextVal } : r)));
       if (flag === "is_lost") {
-        toast(!detail.is_lost ? "티켓 분실로 표시되었습니다." : "티켓 분실 상태가 해제되었습니다.", "success");
+        toast(nextVal ? "티켓 분실로 표시되었습니다." : "티켓 분실 상태가 해제되었습니다.", "success");
       }
-      loadDetail(detail.id);
-      searchTickets();
+      await Promise.all([loadDetail(detail.id), searchTickets()]);
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "상태 변경 실패", "error");
     }
@@ -302,8 +304,13 @@ export default function ClaimAndRecordsTab({
               className={`w-full text-left p-3 hover:bg-stone-50 transition ${detail?.id === r.id ? "bg-stone-100" : ""}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <span className="font-bold text-sm">{r.management_no}</span>
+                  {r.status === "void" && (
+                    <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold shrink-0">
+                      무효
+                    </span>
+                  )}
                   {(r.is_important || r.has_important_note) && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold shrink-0">
                       중요
@@ -312,6 +319,11 @@ export default function ClaimAndRecordsTab({
                   {r.is_lost && (
                     <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-bold shrink-0">
                       분실
+                    </span>
+                  )}
+                  {r.is_test && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold shrink-0">
+                      테스트
                     </span>
                   )}
                 </div>
@@ -342,13 +354,26 @@ export default function ClaimAndRecordsTab({
                   {detail.display_queue_no && (
                     <span className="px-2.5 py-0.5 rounded bg-stone-900 text-white text-sm font-bold">{detail.display_queue_no}</span>
                   )}
+                  {detail.status === "void" && (
+                    <span className="px-2.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-xs font-bold">
+                      무효
+                    </span>
+                  )}
                   {detail.is_lost && (
                     <span className="px-2.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-xs font-bold">
                       분실 신고됨
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-stone-500 mt-1">촬영코드: {detail.capture_code} · 상태: {detail.status} · 촬영: {detail.capture_status}</p>
+                <p className="text-xs text-stone-500 mt-1">
+                  촬영코드: {detail.capture_code} · 상태:{" "}
+                  {detail.status === "normal" ? "정상" : detail.status === "used" ? "사용완료" : "무효"} · 촬영:{" "}
+                  {detail.capture_status === "completed"
+                    ? "촬영완료"
+                    : detail.capture_status === "in_progress"
+                    ? "촬영중"
+                    : "미촬영"}
+                </p>
               </div>
               <div className="flex gap-2 text-xs">
                 <button
