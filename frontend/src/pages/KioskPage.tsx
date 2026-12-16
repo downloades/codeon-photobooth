@@ -12,8 +12,6 @@ import {
   Play,
   Printer,
   QrCode,
-  RectangleHorizontal,
-  RectangleVertical,
   RefreshCw,
   RotateCw,
   ShieldCheck,
@@ -340,28 +338,18 @@ export default function KioskPage() {
     setVideoSize(null);
   }, []);
 
-  const orientSetting = statusData?.capture.capture_orientation || "portrait";
-  const defaultPortrait = orientSetting === "portrait" ? isPortrait : orientSetting === "landscape" ? false : isPortrait;
-  const targetPortrait =
-    camPrefs.shootOrientation === "portrait"
-      ? true
-      : camPrefs.shootOrientation === "landscape"
-      ? false
-      : defaultPortrait;
-
   const startCamera = useCallback(
-    async (overrideDeviceId?: string, overridePortrait?: boolean) => {
+    async (overrideDeviceId?: string) => {
       setCamError(null);
       stopCamera();
       try {
         const targetId = overrideDeviceId ?? camPrefs.deviceId;
-        const usePortrait = overridePortrait ?? targetPortrait;
         const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
         // On Android/iOS, camera sensors report landscape 4:3 (1280x960) and Chrome rotates
         // the stream automatically to match device orientation; requesting 960x1280 forces crop/zoom.
-        const idealW = isMobileDevice ? 1280 : usePortrait ? 960 : 1280;
-        const idealH = isMobileDevice ? 960 : usePortrait ? 1280 : 960;
-        const idealAspect = isMobileDevice ? 4 / 3 : usePortrait ? 3 / 4 : 4 / 3;
+        const idealW = isMobileDevice ? 1280 : 960;
+        const idealH = isMobileDevice ? 960 : 1280;
+        const idealAspect = isMobileDevice ? 4 / 3 : 3 / 4;
         const videoConstraints: MediaTrackConstraints = {
           deviceId: targetId ? { exact: targetId } : undefined,
           facingMode: targetId ? undefined : (statusData?.capture.default_camera_facing || "user"),
@@ -408,7 +396,7 @@ export default function KioskPage() {
         setCamError(err instanceof Error ? `카메라를 시작할 수 없습니다: ${err.message}` : "카메라 권한이 필요합니다.");
       }
     },
-    [camPrefs.deviceId, targetPortrait, statusData?.capture.default_camera_facing, stopCamera]
+    [camPrefs.deviceId, statusData?.capture.default_camera_facing, stopCamera]
   );
 
   // Start/stop camera automatically when needed
@@ -684,9 +672,12 @@ export default function KioskPage() {
     const swap = rot === 90 || rot === 270;
     const outW = swap ? vh : vw;
     const outH = swap ? vw : vh;
+    // Keep captured photos in portrait even if device is rotated horizontally
+    const finalW = outW > outH ? Math.round((outH * 3) / 4) : outW;
+    const finalH = outH;
 
-    canvas.width = outW;
-    canvas.height = outH;
+    canvas.width = finalW;
+    canvas.height = finalH;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("캔버스 생성 실패");
@@ -698,7 +689,7 @@ export default function KioskPage() {
         : filterMode === "bw"
         ? "grayscale(1) contrast(1.08)"
         : "none";
-    ctx.translate(outW / 2, outH / 2);
+    ctx.translate(finalW / 2, finalH / 2);
     if (rot) ctx.rotate((rot * Math.PI) / 180);
     if (camPrefs.mirror) ctx.scale(-1, 1);
     ctx.drawImage(v, 0, 0, vw, vh, -vw / 2, -vh / 2, vw, vh);
@@ -1259,26 +1250,6 @@ export default function KioskPage() {
                   </select>
                   <button
                     type="button"
-                    onClick={() => {
-                      const nextPortrait = !targetPortrait;
-                      setCamPrefs((p) => ({ ...p, shootOrientation: nextPortrait ? "portrait" : "landscape" }));
-                      startCamera(undefined, nextPortrait);
-                    }}
-                    className="min-h-[38px] px-2.5 py-1.5 border border-stone-300 rounded-lg flex items-center gap-1 whitespace-nowrap bg-stone-50 hover:bg-stone-100"
-                    title="촬영 방향 전환 (가로/세로)"
-                  >
-                    {targetPortrait ? (
-                      <>
-                        <RectangleVertical className="w-3.5 h-3.5 shrink-0" /> 세로 촬영
-                      </>
-                    ) : (
-                      <>
-                        <RectangleHorizontal className="w-3.5 h-3.5 shrink-0" /> 가로 촬영
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setCamPrefs((p) => ({ ...p, mirror: !p.mirror }))}
                     className={`min-h-[38px] px-2.5 py-1.5 border rounded-lg flex items-center gap-1 whitespace-nowrap ${camPrefs.mirror ? "bg-stone-900 text-white border-stone-900" : "border-stone-300"}`}
                   >
@@ -1346,15 +1317,18 @@ export default function KioskPage() {
               >
                 {(() => {
                   const rotSwap = camPrefs.rotation % 180 !== 0;
-                  const rawW = videoSize ? (rotSwap ? videoSize.h : videoSize.w) : targetPortrait ? 3 : 4;
-                  const rawH = videoSize ? (rotSwap ? videoSize.w : videoSize.h) : targetPortrait ? 4 : 3;
-                  const displayRatio = rawW / rawH;
-                  const maxH = rawH > rawW ? "56dvh" : "60dvh";
+                  const streamW = videoSize ? (rotSwap ? videoSize.h : videoSize.w) : 3;
+                  const streamH = videoSize ? (rotSwap ? videoSize.w : videoSize.h) : 4;
+                  const isLandscapeStream = streamW > streamH;
+                  const boxW = isLandscapeStream ? 3 : streamW;
+                  const boxH = isLandscapeStream ? 4 : streamH;
+                  const displayRatio = boxW / boxH;
+                  const maxH = "56dvh";
                   return (
                 <div
                   className="relative bg-black rounded-xl overflow-hidden mx-auto w-full flex items-center justify-center"
                   style={{
-                    aspectRatio: `${rawW} / ${rawH}`,
+                    aspectRatio: `${boxW} / ${boxH}`,
                     maxHeight: maxH,
                     maxWidth: `calc(${maxH} * ${displayRatio})`,
                   }}
@@ -1384,7 +1358,7 @@ export default function KioskPage() {
                           ? "grayscale(1) contrast(1.08)"
                           : "none",
                     }}
-                    className="w-full h-full object-contain"
+                    className={`w-full h-full ${isLandscapeStream ? "object-cover" : "object-contain"}`}
                   />
 
                   {showGrid && (
