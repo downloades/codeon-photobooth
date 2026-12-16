@@ -359,13 +359,12 @@ export default function KioskPage() {
         const idealW = usePortrait ? 960 : 1280;
         const idealH = usePortrait ? 1280 : 960;
         const idealAspect = usePortrait ? 3 / 4 : 4 / 3;
-        const videoConstraints: MediaTrackConstraints & { resizeMode?: string } = {
+        const videoConstraints: MediaTrackConstraints = {
           deviceId: targetId ? { exact: targetId } : undefined,
           facingMode: targetId ? undefined : (statusData?.capture.default_camera_facing || "user"),
           width: { ideal: idealW },
           height: { ideal: idealH },
           aspectRatio: { ideal: idealAspect },
-          resizeMode: "none",
         };
         const constraints: MediaStreamConstraints = {
           audio: false, // Never request microphone
