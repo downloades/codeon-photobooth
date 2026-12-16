@@ -184,6 +184,7 @@ export default function KioskPage() {
     return { deviceId: "", mirror: true, rotation: 0, width: 1280, height: 960, shootOrientation: "auto" };
   });
   const [camError, setCamError] = useState<string | null>(null);
+  const [videoSize, setVideoSize] = useState<{ w: number; h: number } | null>(null);
 
   // Capture sequence state
   const [capturingActive, setCapturingActive] = useState(false);
@@ -336,6 +337,7 @@ export default function KioskPage() {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setVideoSize(null);
   }, []);
 
   const orientSetting = statusData?.capture.capture_orientation || "portrait";
@@ -354,11 +356,12 @@ export default function KioskPage() {
       try {
         const targetId = overrideDeviceId ?? camPrefs.deviceId;
         const usePortrait = overridePortrait ?? targetPortrait;
-        // Request native 3:4 / 4:3 sensor aspect ratio (not 9:16/16:9) so Android/tablet
-        // cameras don't crop into a zoomed-in video mode.
-        const idealW = usePortrait ? 960 : 1280;
-        const idealH = usePortrait ? 1280 : 960;
-        const idealAspect = usePortrait ? 3 / 4 : 4 / 3;
+        const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        // On Android/iOS, camera sensors report landscape 4:3 (1280x960) and Chrome rotates
+        // the stream automatically to match device orientation; requesting 960x1280 forces crop/zoom.
+        const idealW = isMobileDevice ? 1280 : usePortrait ? 960 : 1280;
+        const idealH = isMobileDevice ? 960 : usePortrait ? 1280 : 960;
+        const idealAspect = isMobileDevice ? 4 / 3 : usePortrait ? 3 / 4 : 4 / 3;
         const videoConstraints: MediaTrackConstraints = {
           deviceId: targetId ? { exact: targetId } : undefined,
           facingMode: targetId ? undefined : (statusData?.capture.default_camera_facing || "user"),
@@ -1341,17 +1344,37 @@ export default function KioskPage() {
                   isPortrait ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-[1fr_240px]"
                 }`}
               >
+                {(() => {
+                  const rotSwap = camPrefs.rotation % 180 !== 0;
+                  const rawW = videoSize ? (rotSwap ? videoSize.h : videoSize.w) : targetPortrait ? 3 : 4;
+                  const rawH = videoSize ? (rotSwap ? videoSize.w : videoSize.h) : targetPortrait ? 4 : 3;
+                  const displayRatio = rawW / rawH;
+                  const maxH = rawH > rawW ? "56dvh" : "60dvh";
+                  return (
                 <div
-                  className={`relative bg-black rounded-xl overflow-hidden mx-auto w-full flex items-center justify-center ${
-                    targetPortrait
-                      ? "aspect-[3/4] max-h-[56dvh] max-w-[calc(56dvh*0.75)]"
-                      : "aspect-[4/3] max-h-[60dvh]"
-                  }`}
+                  className="relative bg-black rounded-xl overflow-hidden mx-auto w-full flex items-center justify-center"
+                  style={{
+                    aspectRatio: `${rawW} / ${rawH}`,
+                    maxHeight: maxH,
+                    maxWidth: `calc(${maxH} * ${displayRatio})`,
+                  }}
                 >
                   <video
                     ref={videoRef}
                     playsInline
                     muted
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget;
+                      if (v.videoWidth > 0 && v.videoHeight > 0) {
+                        setVideoSize({ w: v.videoWidth, h: v.videoHeight });
+                      }
+                    }}
+                    onResize={(e) => {
+                      const v = e.currentTarget;
+                      if (v.videoWidth > 0 && v.videoHeight > 0) {
+                        setVideoSize({ w: v.videoWidth, h: v.videoHeight });
+                      }
+                    }}
                     style={{
                       transform: `${camPrefs.mirror ? "scaleX(-1)" : ""} rotate(${camPrefs.rotation}deg)`,
                       filter:
@@ -1398,6 +1421,8 @@ export default function KioskPage() {
 
                   {flashOn && <div className="absolute inset-0 bg-white pointer-events-none" />}
                 </div>
+                  );
+                })()}
 
                 <div className="space-y-3">
                   <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg space-y-2">
