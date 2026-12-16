@@ -1360,7 +1360,7 @@ def system_database_reset(
     try:
         with immediate_tx(db):
             if do_print_queue:
-                db.query(ErrorLog).update({ErrorLog.job_id: None, ErrorLog.agent_id: None}, synchronize_session=False)
+                db.query(ErrorLog).update({ErrorLog.job_id: None}, synchronize_session=False)
                 db.query(PrintJobEvent).delete()
                 db.query(PrintJobUnit).delete()
                 db.query(PrintJob).delete()
