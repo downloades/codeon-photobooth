@@ -181,7 +181,7 @@ export default function KioskPage() {
     } catch {
       // ignore
     }
-    return { deviceId: "", mirror: true, rotation: 0, width: 1280, height: 720, shootOrientation: "auto" };
+    return { deviceId: "", mirror: true, rotation: 0, width: 1280, height: 960, shootOrientation: "auto" };
   });
   const [camError, setCamError] = useState<string | null>(null);
 
@@ -354,16 +354,22 @@ export default function KioskPage() {
       try {
         const targetId = overrideDeviceId ?? camPrefs.deviceId;
         const usePortrait = overridePortrait ?? targetPortrait;
-        const idealW = usePortrait ? 720 : 1280;
-        const idealH = usePortrait ? 1280 : 720;
+        // Request native 3:4 / 4:3 sensor aspect ratio (not 9:16/16:9) so Android/tablet
+        // cameras don't crop into a zoomed-in video mode.
+        const idealW = usePortrait ? 960 : 1280;
+        const idealH = usePortrait ? 1280 : 960;
+        const idealAspect = usePortrait ? 3 / 4 : 4 / 3;
+        const videoConstraints: MediaTrackConstraints & { resizeMode?: string } = {
+          deviceId: targetId ? { exact: targetId } : undefined,
+          facingMode: targetId ? undefined : (statusData?.capture.default_camera_facing || "user"),
+          width: { ideal: idealW },
+          height: { ideal: idealH },
+          aspectRatio: { ideal: idealAspect },
+          resizeMode: "none",
+        };
         const constraints: MediaStreamConstraints = {
           audio: false, // Never request microphone
-          video: {
-            deviceId: targetId ? { exact: targetId } : undefined,
-            facingMode: targetId ? undefined : (statusData?.capture.default_camera_facing || "user"),
-            width: { ideal: idealW },
-            height: { ideal: idealH },
-          },
+          video: videoConstraints,
         };
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
         streamRef.current = stream;
@@ -374,6 +380,18 @@ export default function KioskPage() {
           videoTrack.onended = () => {
             setCamError("카메라 연결이 끊어졌습니다. 다시 연결해주세요.");
           };
+          try {
+            const caps = videoTrack.getCapabilities?.() as
+              | (MediaTrackCapabilities & { zoom?: { min?: number } })
+              | undefined;
+            if (caps?.zoom && typeof caps.zoom.min === "number") {
+              await videoTrack.applyConstraints({
+                advanced: [{ zoom: caps.zoom.min } as MediaTrackConstraintSet],
+              });
+            }
+          } catch {
+            // Ignore if zoom constraint is unsupported
+          }
         }
 
         if (videoRef.current) {
