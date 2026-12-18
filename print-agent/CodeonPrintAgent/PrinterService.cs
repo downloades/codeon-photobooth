@@ -206,27 +206,33 @@ public static class PrinterService
         doc.PrintPage += (_, e) =>
         {
             if (e.Graphics is null) return;
-            var bounds = e.PageBounds;
+            var page = e.PageBounds;
+            var clip = e.Graphics.VisibleClipBounds;
+            float availX = clip.Width > 0 ? clip.Left : 0f;
+            float availY = clip.Height > 0 ? clip.Top : 0f;
+            float availW = clip.Width > 0 ? Math.Min(page.Width, clip.Width) : page.Width;
+            float availH = clip.Height > 0 ? Math.Min(page.Height, clip.Height) : page.Height;
+
             // Convert mm offset to 1/100 inch (GraphicsUnit.Display)
             float offsetX = cfg.OffsetXMm * 100f / 25.4f;
             float offsetY = cfg.OffsetYMm * 100f / 25.4f;
 
-            // Fit image preserving aspect ratio without stretching
+            // Fit image preserving aspect ratio within printable area without clipping
             float ratioImg = (float)img.Width / img.Height;
-            float ratioPage = (float)bounds.Width / bounds.Height;
+            float ratioPage = availW / availH;
             float drawW, drawH;
             if (ratioImg > ratioPage)
             {
-                drawW = bounds.Width;
+                drawW = availW;
                 drawH = drawW / ratioImg;
             }
             else
             {
-                drawH = bounds.Height;
+                drawH = availH;
                 drawW = drawH * ratioImg;
             }
-            float x = (bounds.Width - drawW) / 2f + offsetX;
-            float y = (bounds.Height - drawH) / 2f + offsetY;
+            float x = availX + (availW - drawW) / 2f + offsetX;
+            float y = availY + (availH - drawH) / 2f + offsetY;
             e.Graphics.DrawImage(img, x, y, drawW, drawH);
             e.HasMorePages = false;
         };
