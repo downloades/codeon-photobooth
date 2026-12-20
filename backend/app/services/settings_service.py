@@ -53,7 +53,7 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "reauth_ttl_seconds": 60,
     # 시스템 설정
     "poll_queue_ms": 1000,
-    "poll_dashboard_ms": 1000,
+    "poll_dashboard_ms": 2000,
     "poll_display_ms": 1000,
     "agent_poll_ms": 1000,
     "agent_heartbeat_ms": 5000,

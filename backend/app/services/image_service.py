@@ -128,10 +128,10 @@ def composite_four_cut(
                     ov_rgba = ov_rgba.resize((1200, 1800), Image.Resampling.LANCZOS)
                 canvas_img.alpha_composite(ov_rgba)
 
-        # Stamp compact /share QR badge in bottom-right safe margin
+        # Stamp compact /share QR badge in bottom-right safe margin (76px inset for RP-108 trim safety)
         share_url = f"{settings.BASE_URL.rstrip('/')}/share"
-        qr_badge = _make_share_qr_badge(share_url, badge_size=136)
-        canvas_img.alpha_composite(qr_badge, dest=(1200 - 64 - 136, 1800 - 64 - 136))
+        qr_badge = _make_share_qr_badge(share_url, badge_size=124)
+        canvas_img.alpha_composite(qr_badge, dest=(1200 - 76 - 124, 1800 - 76 - 124))
 
         final_rgb = canvas_img.convert("RGB")
         buf = io.BytesIO()

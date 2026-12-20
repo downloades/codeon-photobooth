@@ -398,7 +398,7 @@ def admin_dashboard(
             }
             for e in unresolved_items
         ],
-        "poll_ms": int(cfg.get("poll_dashboard_ms", 1000)),
+        "poll_ms": int(cfg.get("poll_dashboard_ms", 2000)),
         "server_time": now.isoformat(),
     }
 
@@ -802,7 +802,7 @@ def get_detailed_stats_report(
         sess_q = sess_q.filter(Ticket.is_test.is_(False))
     hourly_map: Dict[int, Dict[str, int]] = {}
     for cs, t in sess_q.all():
-        dt = cs.completed_at or cs.created_at
+        dt = cs.updated_at or cs.created_at
         if dt:
             dt_kst = (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).astimezone(kst)
             h = dt_kst.hour
@@ -1336,6 +1336,48 @@ class SystemResetRequest(BaseModel):
     logs: bool = False
     frames: bool = False
     settings: bool = False
+
+
+class KeepCodeTicketResetRequest(BaseModel):
+    batch_id: Optional[int] = None
+
+
+@router.post("/api/admin/system/reset-tickets-keep-codes")
+def reset_tickets_keep_codes(
+    payload: KeepCodeTicketResetRequest,
+    auth: Tuple[Admin, AdminSession] = Depends(require_reauth),
+    db: Session = Depends(get_db),
+):
+    from app.api.tickets import reset_ticket_internal_data
+
+    admin, _ = auth
+    storage = get_settings().storage_path
+
+    q = db.query(Ticket).join(TicketBatch, Ticket.batch_id == TicketBatch.id).filter(
+        TicketBatch.name != "__SYSTEM_TEST_PRINT__"
+    )
+    if payload.batch_id is not None:
+        q = q.filter(Ticket.batch_id == payload.batch_id)
+
+    set_db_resetting(True)
+    reset_count = 0
+    try:
+        with immediate_tx(db):
+            tickets = q.all()
+            for t in tickets:
+                reset_ticket_internal_data(db, t, storage)
+                reset_count += 1
+            log_audit(
+                db,
+                actor_type=admin.role,
+                actor_id=str(admin.id),
+                action="tickets_keep_codes_reset",
+                detail={"batch_id": payload.batch_id, "reset_count": reset_count},
+            )
+    finally:
+        set_db_resetting(False)
+
+    return {"ok": True, "reset_count": reset_count}
 
 
 @router.post("/api/admin/system/reset")

@@ -1184,34 +1184,43 @@ export default function KioskPage() {
 
         {/* 4. FRAME SELECTION */}
         {step === "frame" && (
-          <div className="my-auto w-full max-w-5xl bg-white border border-stone-200 rounded-xl p-5 sm:p-6 md:p-8 space-y-5">
-            <div>
-              <span className="text-xs font-semibold text-stone-500">STEP 3 / 6</span>
-              <h2 className="text-2xl font-bold mt-1">프레임 선택</h2>
-              <p className="text-sm text-stone-600 mt-1">원하는 2×2 네컷 프레임을 선택해주세요. (총 {(statusData?.frames || []).length}종)</p>
+          <div className="my-auto w-full max-w-6xl bg-white border border-stone-200 rounded-xl flex flex-col max-h-[calc(100dvh-110px)] overflow-hidden">
+            <div className="shrink-0 px-5 pt-5 pb-3.5 sm:px-7 sm:pt-6 sm:pb-4 border-b border-stone-100 bg-white flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold text-stone-500">STEP 3 / 6</span>
+                <h2 className="text-xl sm:text-2xl font-bold mt-0.5">프레임 선택</h2>
+                <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
+                  원하는 2×2 네컷 프레임을 선택해주세요. (총 {(statusData?.frames || []).length}종)
+                </p>
+              </div>
+              {(statusData?.frames || []).length > 6 && (
+                <span className="text-xs text-stone-500">아래로 스크롤하여 더 많은 프레임을 확인하세요</span>
+              )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {(statusData?.frames || []).map((f) => (
-                <button
-                  key={f.id}
-                  disabled={busy}
-                  onClick={() => handleSelectFrame(f.id)}
-                  className="group text-left border-2 border-stone-200 hover:border-stone-900 rounded-xl p-4 transition bg-stone-50 hover:bg-white flex flex-col"
-                >
-                  <div className="aspect-[2/3] w-full rounded-lg overflow-hidden bg-stone-200 border border-stone-200 mb-3">
-                    {f.thumb_url ? (
-                      <img src={f.thumb_url} alt={f.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-stone-400">
-                        <ImageIcon className="w-8 h-8" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="font-bold text-lg text-stone-900">{f.name}</div>
-                  {f.description && <div className="text-xs text-stone-500 mt-1">{f.description}</div>}
-                </button>
-              ))}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                {(statusData?.frames || []).map((f) => (
+                  <button
+                    key={f.id}
+                    disabled={busy}
+                    onClick={() => handleSelectFrame(f.id)}
+                    className="group text-left border-2 border-stone-200 hover:border-stone-900 active:scale-[0.98] rounded-xl p-2.5 sm:p-3.5 transition bg-stone-50 hover:bg-white flex flex-col"
+                  >
+                    <div className="aspect-[2/3] w-full rounded-lg overflow-hidden bg-stone-200 border border-stone-200 mb-2.5">
+                      {f.thumb_url ? (
+                        <img src={f.thumb_url} alt={f.name} loading="lazy" className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-stone-400">
+                          <ImageIcon className="w-8 h-8" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="font-bold text-sm sm:text-base text-stone-900 line-clamp-1">{f.name}</div>
+                    {f.description && <div className="text-xs text-stone-500 mt-0.5 line-clamp-2">{f.description}</div>}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}

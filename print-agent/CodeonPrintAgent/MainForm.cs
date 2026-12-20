@@ -20,10 +20,21 @@ public sealed class MainForm : Form
     private readonly NumericUpDown _numOffsetY = new() { Minimum = -30, Maximum = 30, DecimalPlaces = 1, Increment = 0.5M, Width = 80 };
     private readonly CheckBox _chkAutoPrint = new() { Text = "자동 인화 활성화", AutoSize = true };
     private readonly CheckBox _chkAutoStart = new() { Text = "Windows 시작 시 자동 실행", AutoSize = true };
+    private readonly CheckBox _chkBorderless = new() { Text = "여백 없음(풀 인화) 모드", AutoSize = true };
     private readonly Label _lblConnStatus = new() { Text = "서버: 대기 중", AutoSize = true, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
     private readonly Label _lblPrinterStatus = new() { Text = "프린터: 확인 중", AutoSize = true };
     private readonly Button _btnPause = new() { Text = "일시정지", Width = 100 };
     private readonly TextBox _txtLogs = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Consolas", 8.5f) };
+    private readonly ToolTip _toolTip = new()
+    {
+        OwnerDraw = true,
+        BackColor = Color.White,
+        ForeColor = Color.FromArgb(30, 30, 30),
+        InitialDelay = 250,
+        ReshowDelay = 100,
+        AutoPopDelay = 8000,
+        ShowAlways = true,
+    };
 
     private bool _pausedLocal;
     private bool _exiting;
@@ -35,8 +46,9 @@ public sealed class MainForm : Form
         _cfg = AgentConfig.Load();
 
         Text = "CODEON Print Agent v1.0.0";
-        Width = 680;
-        Height = 560;
+        Width = 940;
+        Height = 620;
+        MinimumSize = new Size(840, 560);
         StartPosition = FormStartPosition.CenterScreen;
 
         // Tray icon
@@ -101,9 +113,36 @@ public sealed class MainForm : Form
         statusPanel.Controls.Add(_lblPrinterStatus);
         root.Controls.Add(statusPanel, 0, 0);
 
+        // White-background tooltip styling
+        _toolTip.Popup += (_, e) =>
+        {
+            if (e.AssociatedControl is null) return;
+            var text = _toolTip.GetToolTip(e.AssociatedControl);
+            if (string.IsNullOrEmpty(text)) return;
+            using var g = CreateGraphics();
+            var sz = TextRenderer.MeasureText(g, text, SystemFonts.MessageBoxFont, new Size(340, 0), TextFormatFlags.WordBreak);
+            e.ToolTipSize = new Size(sz.Width + 18, sz.Height + 12);
+        };
+        _toolTip.Draw += (_, e) =>
+        {
+            using var bg = new SolidBrush(Color.White);
+            using var border = new Pen(Color.FromArgb(205, 205, 205));
+            e.Graphics.FillRectangle(bg, e.Bounds);
+            e.Graphics.DrawRectangle(border, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+            var textRect = new Rectangle(9, 6, e.Bounds.Width - 18, e.Bounds.Height - 12);
+            TextRenderer.DrawText(
+                e.Graphics,
+                e.ToolTipText,
+                SystemFonts.MessageBoxFont,
+                textRect,
+                Color.FromArgb(30, 30, 30),
+                TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter
+            );
+        };
+
         // Settings form
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 165));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         void AddRow(string label, Control ctrl)
@@ -116,17 +155,27 @@ public sealed class MainForm : Form
         }
 
         AddRow("서버 주소 (HTTPS)", _txtServerUrl);
+        _toolTip.SetToolTip(_txtServerUrl, "포토부스 서버 주소입니다. (예: https://photo.cdoeroom.cloud)");
+
         AddRow("에이전트 인증 토큰", _txtToken);
+        _toolTip.SetToolTip(_txtToken, "관리자 페이지에서 발급한 프린트 에이전트 전용 인증 토큰을 입력합니다.");
 
         var printerRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        _cmbPrinter.Width = 340;
+        _cmbPrinter.Width = 380;
         var btnRefreshPrinters = new Button { Text = "새로고침", Width = 80 };
         btnRefreshPrinters.Click += (_, _) => RefreshPrinters();
+        var btnPrinterPrefs = new Button { Text = "드라이버 설정(여백없음)", Width = 155 };
+        btnPrinterPrefs.Click += (_, _) => OpenPrinterPreferences();
         printerRow.Controls.Add(_cmbPrinter);
         printerRow.Controls.Add(btnRefreshPrinters);
+        printerRow.Controls.Add(btnPrinterPrefs);
         AddRow("Canon CP1500 프린터", printerRow);
+        _toolTip.SetToolTip(_cmbPrinter, "실제 사진을 인화할 Windows 프린터를 선택합니다. (Canon SELPHY CP1500)");
+        _toolTip.SetToolTip(btnRefreshPrinters, "PC에 연결된 프린터 목록을 다시 불러옵니다.");
+        _toolTip.SetToolTip(btnPrinterPrefs, "선택한 프린터의 Windows 인쇄 기본 설정 창을 엽니다. '경계선 없음(여백 없음)' 옵션을 켜주세요.");
 
         AddRow("용지 설정 (예: Postcard)", _txtPaperSize);
+        _toolTip.SetToolTip(_txtPaperSize, "프린터 용지 이름 일부를 입력합니다. RP-108(4×6인치, 100×148mm)은 기본값 Postcard를 사용합니다.");
 
         var offsetRow = new FlowLayoutPanel { AutoSize = true };
         offsetRow.Controls.Add(new Label { Text = "X(mm):", AutoSize = true, Padding = new Padding(0, 5, 0, 0) });
@@ -134,22 +183,34 @@ public sealed class MainForm : Form
         offsetRow.Controls.Add(new Label { Text = "Y(mm):", AutoSize = true, Padding = new Padding(8, 5, 0, 0) });
         offsetRow.Controls.Add(_numOffsetY);
         AddRow("인화 위치 보정", offsetRow);
+        _toolTip.SetToolTip(_numOffsetX, "가로 인화 위치를 mm 단위로 미세 조정합니다. 음수(-)는 왼쪽, 양수(+)는 오른쪽으로 이동합니다.");
+        _toolTip.SetToolTip(_numOffsetY, "세로 인화 위치를 mm 단위로 미세 조정합니다. 음수(-)는 위쪽, 양수(+)는 아래쪽으로 이동합니다.");
 
         var checkRow = new FlowLayoutPanel { AutoSize = true };
         checkRow.Controls.Add(_chkAutoPrint);
         checkRow.Controls.Add(_chkAutoStart);
-        AddRow("자동화 옵션", checkRow);
+        checkRow.Controls.Add(_chkBorderless);
+        AddRow("자동화·인화 옵션", checkRow);
+        _toolTip.SetToolTip(_chkAutoPrint, "켜면 서버 대기열의 인화 작업을 자동으로 받아 즉시 인화합니다.");
+        _toolTip.SetToolTip(_chkAutoStart, "Windows 부팅 시 에이전트를 트레이 모드로 자동 실행합니다.");
+        _toolTip.SetToolTip(_chkBorderless, "켜면 100×148mm 용지 전체에 여백 없이 꽉 채워 인화합니다. 끄면 드라이버 안전 여백 안에 맞춰 출력합니다.");
 
         var btnRow = new FlowLayoutPanel { AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
         var btnSave = new Button { Text = "설정 저장", Width = 100 };
         btnSave.Click += (_, _) => SaveUiToConfig();
-        var btnTestPrint = new Button { Text = "로컬 테스트 인화", Width = 120 };
+        var btnTestPrint = new Button { Text = "로컬 테스트 인화", Width = 125 };
         btnTestPrint.Click += (_, _) => RunLocalTestPrint();
-        var btnManualPrint = new Button { Text = "수동 인화(파일)", Width = 110 };
+        var btnManualPrint = new Button { Text = "수동 인화(파일)", Width = 115 };
         btnManualPrint.Click += (_, _) => RunManualFilePrint();
         _btnPause.Click += (_, _) => ToggleLocalPause();
-        var btnExit = new Button { Text = "완전 종료", Width = 85 };
+        var btnExit = new Button { Text = "완전 종료", Width = 90 };
         btnExit.Click += (_, _) => ExitApplication();
+
+        _toolTip.SetToolTip(btnSave, "변경한 서버 주소, 토큰, 프린터, 보정값 및 옵션을 저장합니다.");
+        _toolTip.SetToolTip(_btnPause, "서버 연결은 유지한 채 자동 인화 수신만 일시 중단하거나 재개합니다.");
+        _toolTip.SetToolTip(btnTestPrint, "서버 없이 로컬 정렬 테스트용 4컷 샘플 이미지를 1장 인화합니다.");
+        _toolTip.SetToolTip(btnManualPrint, "PC에 저장된 JPG/PNG 파일을 직접 선택해 1장 인화합니다.");
+        _toolTip.SetToolTip(btnExit, "트레이 백그라운드 실행까지 완전히 종료합니다.");
 
         btnRow.Controls.AddRange(new Control[] { btnSave, _btnPause, btnTestPrint, btnManualPrint, btnExit });
         AddRow("제어", btnRow);
@@ -162,6 +223,30 @@ public sealed class MainForm : Form
     private void RefreshPrinters()
     {
         PopulatePrinters(PrinterService.GetInstalledPrinters());
+    }
+
+    private void OpenPrinterPreferences()
+    {
+        var printer = _cmbPrinter.SelectedItem?.ToString() ?? _cfg.SelectedPrinter;
+        if (string.IsNullOrWhiteSpace(printer))
+        {
+            MessageBox.Show("먼저 프린터를 선택하세요.", "드라이버 설정", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "rundll32.exe",
+                Arguments = $"printui.dll,PrintUIEntry /e /n \"{printer}\"",
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"프린터 기본 설정 창 열기 실패: {ex.Message}");
+            MessageBox.Show($"프린터 설정을 열 수 없습니다: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void PopulatePrinters(List<string> printers)
@@ -193,6 +278,7 @@ public sealed class MainForm : Form
         _numOffsetY.Value = (decimal)_cfg.OffsetYMm;
         _chkAutoPrint.Checked = _cfg.AutoPrintEnabled;
         _chkAutoStart.Checked = _cfg.AutoStartWindows;
+        _chkBorderless.Checked = _cfg.BorderlessMode;
     }
 
     private void SaveUiToConfig()
@@ -205,6 +291,7 @@ public sealed class MainForm : Form
         _cfg.OffsetYMm = (float)_numOffsetY.Value;
         _cfg.AutoPrintEnabled = _chkAutoPrint.Checked;
         _cfg.AutoStartWindows = _chkAutoStart.Checked;
+        _cfg.BorderlessMode = _chkBorderless.Checked;
         _cfg.Save();
         _logger.Info($"설정 저장됨 (프린터: {_cfg.SelectedPrinter})");
         _ = SendHeartbeatOnceAsync(_cts.Token);
@@ -435,18 +522,22 @@ public sealed class MainForm : Form
                     var printerName = _cfg.SelectedPrinter;
                     var jobLabel = $"CODEON-{job.DisplayQueueNo}-{unit.UnitIndex}";
                     await Task.Run(() => PrinterService.PrintSingleCopy(printerName, imgPath, _cfg, jobLabel), ct);
-                    var postHealth = await Task.Run(() => PrinterService.CheckPrinterHealth(printerName), ct);
-                    if (postHealth.PrinterStatus is "disconnected" or "offline" or "error")
+                    _logger.Info($"작업 #{job.JobId} ({unit.UnitIndex}/{job.CopiesRequested}매) 스풀러 전송 -> 인화 완료 대기 중");
+
+                    var (doneOk, doneErr) = await PrinterService.WaitForJobCompletionAsync(printerName, jobLabel, ct);
+                    if (!doneOk)
                     {
                         _unitStore.Mark(unit.UnitUid, "uncertain");
-                        unitReports.Add(new { unit_uid = unit.UnitUid, status = "uncertain", paper_consumed = false, error_message = postHealth.ErrorMessage ?? "인화 후 프린터 상태 오류" });
+                        unitReports.Add(new { unit_uid = unit.UnitUid, status = "uncertain", paper_consumed = false, error_message = doneErr ?? "인화 완료 확인 실패" });
                         anyUncertain = true;
+                        await _api.ReportJobAsync(_cfg, job.JobId, "printing", doneErr, unitReports, ct);
                     }
                     else
                     {
                         _unitStore.Mark(unit.UnitUid, "confirmed");
                         unitReports.Add(new { unit_uid = unit.UnitUid, status = "confirmed", paper_consumed = true });
-                        _logger.Info($"작업 #{job.JobId} ({unit.UnitIndex}/{job.CopiesRequested}매) 자동 인화 완료");
+                        _logger.Info($"작업 #{job.JobId} ({unit.UnitIndex}/{job.CopiesRequested}매) 실제 인화 완료 확인");
+                        await _api.ReportJobAsync(_cfg, job.JobId, "printing", null, unitReports, ct);
                     }
                 }
                 catch (Exception uex)
@@ -519,6 +610,7 @@ public sealed class MainForm : Form
         _cts.Cancel();
         _tray.Visible = false;
         _tray.Dispose();
+        _toolTip.Dispose();
         _api.Dispose();
         Application.Exit();
     }

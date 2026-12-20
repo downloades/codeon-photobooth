@@ -86,7 +86,7 @@ export default function ClaimAndRecordsTab({
             .catch(() => {});
         }
       }
-    }, 1000);
+    }, 2000);
     return () => window.clearInterval(t);
   }, [searchTickets, detail?.id]);
 
@@ -281,7 +281,7 @@ export default function ClaimAndRecordsTab({
         title="촬영 · 수령 관리"
         description="관리번호·대기번호·이름·학번으로 티켓을 검색하고 촬영 사진 확인, 수령 처리 및 메모를 관리합니다."
         lastUpdated={lastUpdated}
-        intervalLabel="1초"
+        intervalLabel="2초"
       />
       <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
       {/* Left: Fast Search */}

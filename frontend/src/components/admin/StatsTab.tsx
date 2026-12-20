@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Clock, Download, Frame as FrameIcon, QrCode, RefreshCw } from "lucide-react";
-import { apiFetch } from "../../api/client";
+import { apiFetch, ApiError } from "../../api/client";
 import AdminSectionHeader from "./AdminSectionHeader";
 
 interface StatsReport {
@@ -51,6 +51,7 @@ export default function StatsTab() {
   const [report, setReport] = useState<StatsReport | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(
     async (manual = false) => {
@@ -59,6 +60,9 @@ export default function StatsTab() {
         const res = await apiFetch<StatsReport>(`/api/admin/stats/report?include_test=${includeTest}`);
         setReport(res);
         setLastUpdated(new Date());
+        setLoadError(null);
+      } catch (err) {
+        setLoadError(err instanceof ApiError ? err.detail : "통계 데이터를 불러오지 못했습니다.");
       } finally {
         if (manual) setRefreshing(false);
       }
@@ -108,9 +112,22 @@ export default function StatsTab() {
       />
 
       {!report ? (
-        <div className="bg-white border border-stone-200 rounded-xl p-12 text-center text-stone-500 text-sm">
-          통계 데이터를 불러오는 중...
-        </div>
+        loadError ? (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-8 text-center text-red-800 text-sm space-y-2">
+            <div className="font-semibold">{loadError}</div>
+            <button
+              type="button"
+              onClick={() => load(true)}
+              className="px-3 py-1.5 bg-white border border-red-300 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-50"
+            >
+              다시 시도
+            </button>
+          </div>
+        ) : (
+          <div className="bg-white border border-stone-200 rounded-xl p-12 text-center text-stone-500 text-sm">
+            통계 데이터를 불러오는 중...
+          </div>
+        )
       ) : (
         <>
           {/* KPI Grid */}

@@ -52,7 +52,7 @@ export default function InventoryTab({ admin }: { admin: AdminUser }) {
     load();
     const t = window.setInterval(() => {
       if (document.visibilityState === "visible") load();
-    }, 1000);
+    }, 3000);
     return () => window.clearInterval(t);
   }, [load]);
 
@@ -101,7 +101,7 @@ export default function InventoryTab({ admin }: { admin: AdminUser }) {
         title="인화지 재고 관리 (Canon RP-108)"
         description="인화지 잔여 수량, 추가 입고, 불량·폐기 차감 및 잉크 카트리지 교체 이력을 관리합니다."
         lastUpdated={lastUpdated}
-        intervalLabel="1초"
+        intervalLabel="3초"
       />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

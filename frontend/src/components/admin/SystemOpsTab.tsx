@@ -286,9 +286,10 @@ export function EquipmentAndErrorsSubTab({ mode }: { mode: "equipment" | "errors
   useEffect(() => {
     load();
     if (mode === "errors" || mode === "equipment" || mode === "logs") {
+      const intervalMs = mode === "equipment" ? 2000 : 3000;
       const t = window.setInterval(() => {
         if (document.visibilityState === "visible") load();
-      }, 1000);
+      }, intervalMs);
       return () => window.clearInterval(t);
     }
   }, [load, mode]);
@@ -300,7 +301,7 @@ export function EquipmentAndErrorsSubTab({ mode }: { mode: "equipment" | "errors
           title="장비 및 시스템 점검"
           description="DB·저장공간·프레임·Print Agent·프린터 연결 상태 및 진행 중인 촬영 세션을 점검합니다."
           lastUpdated={lastUpdated}
-          intervalLabel="1초"
+          intervalLabel="2초"
           actions={
             <button
               onClick={async () => {
@@ -400,7 +401,7 @@ export function EquipmentAndErrorsSubTab({ mode }: { mode: "equipment" | "errors
           title="오류 관리"
           description="촬영 업로드·이미지 합성·인화 과정에서 발생한 오류 기록을 확인하고 해결 처리합니다."
           lastUpdated={lastUpdated}
-          intervalLabel="1초"
+          intervalLabel="3초"
           actions={
             errors.length > 0 ? (
               <button
@@ -471,7 +472,7 @@ export function EquipmentAndErrorsSubTab({ mode }: { mode: "equipment" | "errors
         title="활동 감사 로그 & 개인정보 파기"
         description="운영자·시스템 활동 감사 로그를 조회하고 보관 기간이 만료된 개인정보와 사진을 파기합니다."
         lastUpdated={lastUpdated}
-        intervalLabel="1초"
+        intervalLabel="3초"
         actions={
           <div className="flex flex-wrap gap-2">
             {expiredCount > 0 && (
@@ -962,6 +963,16 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
     settings: false,
   });
   const [busy, setBusy] = useState(false);
+  const [keepCodeBusy, setKeepCodeBusy] = useState(false);
+  const [batches, setBatches] = useState<Array<{ id: number; name: string; total_count: number }>>([]);
+  const [selectedBatchId, setSelectedBatchId] = useState<string>("all");
+
+  useEffect(() => {
+    if (admin.role !== "super_admin") return;
+    apiFetch<Array<{ id: number; name: string; total_count: number }>>("/api/admin/tickets/batches")
+      .then((list) => setBatches(list.filter((b) => b.name !== "__SYSTEM_TEST_PRINT__")))
+      .catch(() => {});
+  }, [admin.role]);
 
   if (admin.role !== "super_admin") {
     return (
@@ -970,6 +981,39 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
       </div>
     );
   }
+
+  const handleResetTicketsKeepCodes = async () => {
+    if (keepCodeBusy || busy) return;
+    const targetBatch = selectedBatchId === "all" ? null : Number(selectedBatchId);
+    const targetLabel =
+      targetBatch === null
+        ? "전체 티켓"
+        : `선택 배치 (${batches.find((b) => b.id === targetBatch)?.name ?? targetBatch})`;
+    const ok = await webConfirm(
+      `${targetLabel}의 촬영코드·QR·배부상태는 그대로 유지하고,\n내부 데이터(촬영본·최종사진·수령인정보·인화주문·수령기록·메모·연락기록)만 삭제합니다.\n\n• 인화되지 않은 예약 인화지는 재고로 반환됩니다.\n• 이미 실제 인화된 수량은 재고에서 그대로 유지됩니다.\n\n계속할까요?`,
+      "티켓 내부 데이터 초기화 (촬영코드 유지)"
+    );
+    if (!ok) return;
+
+    const pw = await webPrompt("초기화를 실행하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+    if (!pw) return;
+
+    setKeepCodeBusy(true);
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      emitDbResetState(true);
+      const res = await apiFetch<{ ok: boolean; reset_count: number }>("/api/admin/system/reset-tickets-keep-codes", {
+        method: "POST",
+        body: JSON.stringify({ batch_id: targetBatch }),
+      });
+      toast(`${res.reset_count}건의 티켓 내부 데이터를 초기화했습니다. (촬영코드 유지)`, "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "티켓 내부 초기화 실패", "error");
+    } finally {
+      emitDbResetState(false);
+      setKeepCodeBusy(false);
+    }
+  };
 
   const toggleAll = (checked: boolean) => {
     setOpts({
@@ -1047,6 +1091,43 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
 
   return (
     <div className="space-y-4">
+      <AdminSectionHeader
+        title="티켓 내부 데이터 초기화 (촬영코드 유지)"
+        description="발급된 티켓의 촬영코드·QR·배부상태는 유지하고, 촬영 사진·개인정보·인화/수령 이력만 비워 재사용 가능한 상태로 되돌립니다."
+        lastUpdated={null}
+      />
+
+      <div className="bg-white border border-blue-200 rounded-xl p-5 space-y-3">
+        <div className="p-3.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+          <strong>재고 처리 안내:</strong> 인화 전 단계에서 임시 예약만 된 인화지는 사용 가능 재고로 자동 반환되며, 이미 실제 인화가 완료된 매수는 소비된 재고 그대로 유지됩니다.
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="font-semibold text-stone-700 whitespace-nowrap">대상 범위:</span>
+            <select
+              value={selectedBatchId}
+              onChange={(e) => setSelectedBatchId(e.target.value)}
+              className="px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white"
+            >
+              <option value="all">전체 티켓</option>
+              {batches.map((b) => (
+                <option key={b.id} value={String(b.id)}>
+                  {b.name} ({b.total_count}매)
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            disabled={keepCodeBusy || busy}
+            onClick={handleResetTicketsKeepCodes}
+            className="px-5 py-2.5 bg-blue-700 text-white rounded-lg text-sm font-bold hover:bg-blue-800 disabled:opacity-40"
+          >
+            {keepCodeBusy ? "초기화 진행 중..." : "촬영코드 유지 티켓 초기화 실행"}
+          </button>
+        </div>
+      </div>
+
       <AdminSectionHeader
         title="시스템 초기화"
         description="행사 전후로 데이터를 전체 또는 항목별로 선택해 초기 상태로 되돌립니다. 초기화 중에는 전체 사이트가 잠깁니다."

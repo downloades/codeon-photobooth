@@ -98,7 +98,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
     load(false);
     const t = window.setInterval(() => {
       if (document.visibilityState === "visible") load(false);
-    }, 1000);
+    }, 3000);
     return () => window.clearInterval(t);
   }, [load]);
 
@@ -172,6 +172,24 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
       load(false);
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "삭제 실패", "error");
+    }
+  };
+
+  const handleResetTicketData = async (t: TicketRow) => {
+    const ok = await webConfirm(
+      `${t.management_no} (촬영코드: ${t.capture_code})의 촬영본·개인정보·인화주문·수령기록만 삭제하고\n촬영코드·QR·배부상태는 유지한 채 미사용 상태로 되돌립니다.\n(미인화 예약 인화지는 반환되며, 이미 인화된 수량은 재고에서 유지됩니다)\n계속할까요?`,
+      "티켓 내부 데이터 초기화"
+    );
+    if (!ok) return;
+    const pw = await webPrompt("티켓 내부 데이터 초기화를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+    if (!pw) return;
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      await apiFetch(`/api/admin/tickets/${t.id}/reset`, { method: "POST" });
+      toast(`${t.management_no} 내부 데이터 초기화 완료 (촬영코드 유지)`, "success");
+      load(false);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "티켓 초기화 실패", "error");
     }
   };
 
@@ -275,7 +293,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
         title={`티켓 관리 (${total}건)`}
         description="티켓 일괄 발급, A4 양면 PDF 출력, 배부·무효·재발급 및 티켓별 상태를 관리합니다."
         lastUpdated={lastUpdated}
-        intervalLabel="1초"
+        intervalLabel="3초"
         actions={
           <>
           {admin.role === "super_admin" && (
@@ -788,9 +806,18 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                       </>
                     )}
                     {admin.role === "super_admin" && (
-                      <button onClick={() => handlePermanentDelete(t)} className="p-1 text-red-600 hover:bg-red-50 rounded" title="영구 삭제">
-                        <Trash2 className="w-3.5 h-3.5 inline" />
-                      </button>
+                      <>
+                        <button
+                          onClick={() => handleResetTicketData(t)}
+                          className="px-2 py-1 border border-blue-300 text-blue-800 hover:bg-blue-50 rounded"
+                          title="촬영코드/QR/배부상태를 유지하고 내부 데이터만 초기화"
+                        >
+                          내부 초기화
+                        </button>
+                        <button onClick={() => handlePermanentDelete(t)} className="p-1 text-red-600 hover:bg-red-50 rounded" title="영구 삭제">
+                          <Trash2 className="w-3.5 h-3.5 inline" />
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>
@@ -821,6 +848,11 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
               </div>
               <div className="flex gap-2 pt-1 text-xs">
                 <button onClick={() => onSelectTicket(t.id)} className="flex-1 py-1.5 border border-stone-300 rounded font-medium">상세/수령</button>
+                {admin.role === "super_admin" && (
+                  <button onClick={() => handleResetTicketData(t)} className="px-3 py-1.5 border border-blue-300 text-blue-800 rounded font-medium">
+                    내부 초기화
+                  </button>
+                )}
               </div>
             </div>
           ))}

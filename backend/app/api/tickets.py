@@ -36,7 +36,10 @@ from app.models import (
     ContactRecord,
     ErrorLog,
     FinalPhoto,
+    InventoryReservation,
     PrintJob,
+    PrintJobEvent,
+    PrintJobUnit,
     PrintOrder,
     Recipient,
     RetiredIdentifier,
@@ -895,6 +898,95 @@ def _cleanup_empty_batches(db: Session) -> None:
             db.execute(text("DELETE FROM sqlite_sequence WHERE name = 'ticket_batches'"))
         except Exception:
             pass
+
+
+def reset_ticket_internal_data(db: Session, t: Ticket, storage: Path) -> None:
+    """Clear all capture, recipient, print, note, and file data for a ticket while keeping its code/QR/distribution."""
+    if t.print_order:
+        active_jobs = (
+            db.query(PrintJob)
+            .filter(PrintJob.order_id == t.print_order.id, PrintJob.status.in_(["locked", "downloading", "printing"]))
+            .count()
+        )
+        if active_jobs > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="현재 프린터에 전달되어 인화 중인 작업이 있습니다. 인화 완료 후 초기화하세요.",
+            )
+
+    # Release only unconsumed paper reservation; already-printed paper remains counted in inventory
+    release_reservation(db, t.id, note="티켓 데이터 초기화(코드 유지) 미사용 예약 반환")
+    db.query(InventoryReservation).filter(InventoryReservation.ticket_id == t.id).delete()
+
+    job_ids: List[int] = []
+    if t.print_order:
+        job_ids = [j.id for j in db.query(PrintJob.id).filter(PrintJob.order_id == t.print_order.id).all()]
+
+    db.query(ErrorLog).filter(ErrorLog.ticket_id == t.id).update({ErrorLog.ticket_id: None}, synchronize_session=False)
+    if job_ids:
+        db.query(ErrorLog).filter(ErrorLog.job_id.in_(job_ids)).update({ErrorLog.job_id: None}, synchronize_session=False)
+        db.query(PrintJobEvent).filter(PrintJobEvent.job_id.in_(job_ids)).delete(synchronize_session=False)
+        db.query(PrintJobUnit).filter(PrintJobUnit.job_id.in_(job_ids)).delete(synchronize_session=False)
+        db.query(PrintJob).filter(PrintJob.id.in_(job_ids)).delete(synchronize_session=False)
+
+    db.query(ClaimRecord).filter(ClaimRecord.ticket_id == t.id).delete()
+    if t.print_order:
+        db.query(PrintOrder).filter(PrintOrder.id == t.print_order.id).delete()
+
+    db.query(FinalPhoto).filter(FinalPhoto.ticket_id == t.id).delete()
+    session_ids = [s.id for s in db.query(CaptureSession.id).filter(CaptureSession.ticket_id == t.id).all()]
+    if session_ids:
+        db.query(CapturedPhoto).filter(CapturedPhoto.session_id.in_(session_ids)).delete(synchronize_session=False)
+    db.query(CaptureSession).filter(CaptureSession.ticket_id == t.id).delete()
+    db.query(Recipient).filter(Recipient.ticket_id == t.id).delete()
+    db.query(AdminNote).filter(AdminNote.ticket_id == t.id).delete()
+    db.query(ContactRecord).filter(ContactRecord.ticket_id == t.id).delete()
+
+    cap_dir = safe_join(storage, f"captures/ticket_{t.id}")
+    if cap_dir.exists() and cap_dir.is_dir():
+        shutil.rmtree(cap_dir, ignore_errors=True)
+    final_file = safe_join(storage, f"finals/ticket_{t.id}.jpg")
+    if final_file.exists():
+        final_file.unlink(missing_ok=True)
+
+    t.status = "normal"
+    t.capture_status = "not_started"
+    t.queue_number = None
+    t.display_queue_no = None
+    t.is_claim_only = False
+    t.void_reason = None
+    t.void_by_id = None
+    t.void_at = None
+    t.used_at = None
+    t.is_important = False
+    t.is_lost = False
+    t.contact_status = "none"
+
+
+@router.post("/{ticket_id}/reset")
+def reset_single_ticket_data(
+    ticket_id: int,
+    auth: Tuple[Admin, AdminSession] = Depends(require_reauth),
+    db: Session = Depends(get_db),
+):
+    admin, _ = auth
+    storage = get_settings().storage_path
+
+    with immediate_tx(db):
+        t = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+        if not t:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="티켓을 찾을 수 없습니다.")
+        reset_ticket_internal_data(db, t, storage)
+        log_audit(
+            db,
+            actor_type=admin.role,
+            actor_id=str(admin.id),
+            action="ticket_internal_data_reset",
+            target_type="ticket",
+            target_id=t.management_no,
+            detail={"ticket_id": t.id, "capture_code": t.capture_code},
+        )
+    return {"ok": True, "ticket_id": ticket_id}
 
 
 @router.delete("/{ticket_id}")

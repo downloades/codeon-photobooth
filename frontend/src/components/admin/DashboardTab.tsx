@@ -75,7 +75,7 @@ export default function DashboardTab({ admin }: { admin: AdminUser }) {
 
   useEffect(() => {
     load(false);
-    const ms = Math.max(1000, data?.poll_ms ?? 1000);
+    const ms = Math.max(1000, data?.poll_ms ?? 2000);
     const t = window.setInterval(() => {
       if (document.visibilityState === "visible") load(false);
     }, ms);
@@ -116,7 +116,7 @@ export default function DashboardTab({ admin }: { admin: AdminUser }) {
         title="실시간 운영 대시보드"
         description="티켓·촬영·인화·프린터 연결 및 소모품 현황을 실시간으로 확인하고 운영 상태를 전환합니다."
         lastUpdated={lastUpdated}
-        intervalLabel={`${Math.round((data.poll_ms ?? 1500) / 100) / 10}초`}
+        intervalLabel={`${Math.round((data.poll_ms ?? 2000) / 100) / 10}초`}
         actions={
           <>
           {admin.role === "super_admin" && (

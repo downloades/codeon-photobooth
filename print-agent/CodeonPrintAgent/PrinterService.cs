@@ -115,6 +115,42 @@ public static class PrinterService
     [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetPrinter(IntPtr hPrinter, int level, IntPtr pPrinter, int cbBuf, out int pcbNeeded);
 
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool EnumJobs(
+        IntPtr hPrinter,
+        uint FirstJob,
+        uint NoJobs,
+        uint Level,
+        IntPtr pJob,
+        uint cbBuf,
+        out uint pcbNeeded,
+        out uint pcReturned);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct JOB_INFO_1
+    {
+        public uint JobId;
+        public IntPtr pPrinterName;
+        public IntPtr pMachineName;
+        public IntPtr pUserName;
+        public IntPtr pDocument;
+        public IntPtr pDatatype;
+        public IntPtr pStatus;
+        public uint Status;
+        public uint Priority;
+        public uint Position;
+        public uint TotalPages;
+        public uint PagesPrinted;
+        public ushort wYear;
+        public ushort wMonth;
+        public ushort wDayOfWeek;
+        public ushort wDay;
+        public ushort wHour;
+        public ushort wMinute;
+        public ushort wSecond;
+        public ushort wMilliseconds;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct PRINTER_INFO_2_RAW
     {
@@ -208,35 +244,155 @@ public static class PrinterService
             if (e.Graphics is null) return;
             var page = e.PageBounds;
             var clip = e.Graphics.VisibleClipBounds;
-            float availX = clip.Width > 0 ? clip.Left : 0f;
-            float availY = clip.Height > 0 ? clip.Top : 0f;
-            float availW = clip.Width > 0 ? Math.Min(page.Width, clip.Width) : page.Width;
-            float availH = clip.Height > 0 ? Math.Min(page.Height, clip.Height) : page.Height;
+
+            // When BorderlessMode is enabled, print full-bleed to PageBounds compensating HardMarginX/Y.
+            // When disabled, fit safely inside driver's VisibleClipBounds so edges are never clipped.
+            float targetX, targetY, targetW, targetH;
+            if (cfg.BorderlessMode)
+            {
+                targetX = -e.PageSettings.HardMarginX;
+                targetY = -e.PageSettings.HardMarginY;
+                targetW = page.Width;
+                targetH = page.Height;
+            }
+            else
+            {
+                targetX = clip.Width > 0 ? clip.Left : 0f;
+                targetY = clip.Height > 0 ? clip.Top : 0f;
+                targetW = clip.Width > 0 ? Math.Min(page.Width, clip.Width) : page.Width;
+                targetH = clip.Height > 0 ? Math.Min(page.Height, clip.Height) : page.Height;
+            }
 
             // Convert mm offset to 1/100 inch (GraphicsUnit.Display)
             float offsetX = cfg.OffsetXMm * 100f / 25.4f;
             float offsetY = cfg.OffsetYMm * 100f / 25.4f;
 
-            // Fit image preserving aspect ratio within printable area without clipping
             float ratioImg = (float)img.Width / img.Height;
-            float ratioPage = availW / availH;
+            float ratioPage = targetW / targetH;
             float drawW, drawH;
             if (ratioImg > ratioPage)
             {
-                drawW = availW;
+                drawW = targetW;
                 drawH = drawW / ratioImg;
             }
             else
             {
-                drawH = availH;
+                drawH = targetH;
                 drawW = drawH * ratioImg;
             }
-            float x = availX + (availW - drawW) / 2f + offsetX;
-            float y = availY + (availH - drawH) / 2f + offsetY;
+            float x = targetX + (targetW - drawW) / 2f + offsetX;
+            float y = targetY + (targetH - drawH) / 2f + offsetY;
             e.Graphics.DrawImage(img, x, y, drawW, drawH);
             e.HasMorePages = false;
         };
 
         doc.Print();
+    }
+
+    /// <summary>
+    /// Wait until the spooled print job leaves the Windows print queue and the printer is no longer actively printing.
+    /// Returns (ok, errorMessage).
+    /// </summary>
+    public static async Task<(bool Ok, string? ErrorMessage)> WaitForJobCompletionAsync(
+        string printerName,
+        string jobLabel,
+        CancellationToken ct,
+        int timeoutSeconds = 180)
+    {
+        const uint JOB_STATUS_PAUSED = 0x00000001;
+        const uint JOB_STATUS_ERROR = 0x00000002;
+        const uint JOB_STATUS_OFFLINE = 0x00000020;
+        const uint JOB_STATUS_PAPEROUT = 0x00000040;
+        const uint JOB_STATUS_BLOCKED_DEVQ = 0x00000200;
+        const uint JOB_STATUS_USER_INTERVENTION = 0x00000400;
+
+        var start = DateTime.UtcNow;
+        bool everSawJob = false;
+
+        while (!ct.IsCancellationRequested)
+        {
+            var elapsed = (DateTime.UtcNow - start).TotalSeconds;
+            if (elapsed > timeoutSeconds)
+            {
+                return (false, $"인화 대기 시간 초과 ({timeoutSeconds}초): 프린터 상태를 확인해주세요.");
+            }
+
+            var health = CheckPrinterHealth(printerName);
+            if (health.PrinterStatus is "disconnected" or "offline" or "error")
+            {
+                return (false, health.ErrorMessage ?? "인화 중 프린터 오류가 발생했습니다.");
+            }
+
+            var (foundJob, jobStatus, totalJobs) = InspectSpoolerJob(printerName, jobLabel);
+            if (foundJob)
+            {
+                everSawJob = true;
+                if ((jobStatus & (JOB_STATUS_ERROR | JOB_STATUS_PAPEROUT | JOB_STATUS_OFFLINE | JOB_STATUS_BLOCKED_DEVQ | JOB_STATUS_USER_INTERVENTION)) != 0)
+                {
+                    return (false, $"프린터 스풀러 오류 상태 (0x{jobStatus:X})");
+                }
+                if ((jobStatus & JOB_STATUS_PAUSED) != 0)
+                {
+                    return (false, "프린터 작업이 일시정지되었습니다.");
+                }
+            }
+            else
+            {
+                bool printerBusy = health.PrinterStatus == "printing" || totalJobs > 0;
+                if (!printerBusy && (everSawJob || elapsed >= 2.0))
+                {
+                    return (true, null);
+                }
+            }
+
+            await Task.Delay(500, ct);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        return (false, "취소됨");
+    }
+
+    private static (bool FoundJob, uint JobStatus, int TotalJobs) InspectSpoolerJob(string printerName, string jobLabel)
+    {
+        if (!OpenPrinter(printerName, out IntPtr hPrinter, IntPtr.Zero))
+        {
+            return (false, 0, 0);
+        }
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            EnumJobs(hPrinter, 0, 100, 1, IntPtr.Zero, 0, out uint needed, out _);
+            if (needed == 0)
+            {
+                return (false, 0, 0);
+            }
+            buffer = Marshal.AllocHGlobal((int)needed);
+            if (!EnumJobs(hPrinter, 0, 100, 1, buffer, needed, out _, out uint returned))
+            {
+                return (false, 0, 0);
+            }
+
+            int structSize = Marshal.SizeOf<JOB_INFO_1>();
+            for (int i = 0; i < returned; i++)
+            {
+                IntPtr itemPtr = IntPtr.Add(buffer, i * structSize);
+                var info = Marshal.PtrToStructure<JOB_INFO_1>(itemPtr);
+                string? docName = info.pDocument != IntPtr.Zero ? Marshal.PtrToStringUni(info.pDocument) : null;
+                if (string.Equals(docName, jobLabel, StringComparison.OrdinalIgnoreCase))
+                {
+                    return (true, info.Status, (int)returned);
+                }
+            }
+            return (false, 0, (int)returned);
+        }
+        catch
+        {
+            return (false, 0, 0);
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            ClosePrinter(hPrinter);
+        }
     }
 }

@@ -13,6 +13,7 @@ public sealed class AgentConfig
     public string SelectedPrinter { get; set; } = "";
     public string PaperSizeName { get; set; } = "Postcard";
     public bool Landscape { get; set; } = false;
+    public bool BorderlessMode { get; set; } = true;
     public float OffsetXMm { get; set; } = 0f;
     public float OffsetYMm { get; set; } = 0f;
     public bool AutoPrintEnabled { get; set; } = true;
