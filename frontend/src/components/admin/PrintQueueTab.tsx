@@ -78,7 +78,7 @@ const PRINTER_STATUS_KO: Record<string, string> = {
 };
 
 export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
-  const { toast, webConfirm, webPrompt } = useFeedback();
+  const { toast, webConfirm, webPrompt, withLoading } = useFeedback();
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [queuePaused, setQueuePaused] = useState(false);
   const [pollMs, setPollMs] = useState(1000);
@@ -209,9 +209,11 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
 
   const handleTestPrint = async () => {
     if (!(await webConfirm("Canon SELPHY CP1500으로 테스트 인화(1매, 재고 차감)를 전송할까요?", "테스트 인화"))) return;
-    await apiFetch("/api/admin/print-jobs/test", { method: "POST" });
+    await withLoading("테스트 인화 작업을 생성하는 중입니다...", async () => {
+      await apiFetch("/api/admin/print-jobs/test", { method: "POST" });
+      await load(false);
+    });
     toast("테스트 인화 작업을 등록했습니다.", "success");
-    load(false);
   };
 
   const handleClearAllQueue = async () => {

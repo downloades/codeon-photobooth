@@ -90,6 +90,9 @@ class FlagsRequest(BaseModel):
     is_important: Optional[bool] = None
     is_lost: Optional[bool] = None
     is_void: Optional[bool] = None
+    status: Optional[str] = Field(default=None, pattern="^(normal|used|void)$")
+    capture_status: Optional[str] = Field(default=None, pattern="^(not_started|in_progress|completed|needs_check)$")
+    distribution_status: Optional[str] = Field(default=None, pattern="^(undistributed|distributed)$")
 
 
 class ContactRequest(BaseModel):
@@ -565,6 +568,10 @@ def update_ticket_flags(
         if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
             raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="티켓 무효 해제를 위해 총괄 관리자 비밀번호 재인증이 필요합니다.")
         sess.reauth_until = None
+    if payload.status is not None and payload.status != "void" and (t.status == "void" or t.is_lost):
+        if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="티켓 무효 해제를 위해 총괄 관리자 비밀번호 재인증이 필요합니다.")
+        sess.reauth_until = None
     if payload.is_lost is False and t.is_lost:
         if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
             raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="티켓 분실 해제를 위해 총괄 관리자 비밀번호 재인증이 필요합니다.")
@@ -599,6 +606,27 @@ def update_ticket_flags(
                 t.void_reason = None
                 t.void_by_id = None
                 t.void_at = None
+    if payload.status is not None:
+        t.status = payload.status
+        if payload.status == "void":
+            if not t.void_reason:
+                t.void_reason = "운영진 무효 처리"
+            t.void_by_id = admin.id
+            t.void_at = datetime.now(timezone.utc)
+        else:
+            t.is_lost = False
+            t.void_reason = None
+            t.void_by_id = None
+            t.void_at = None
+            if payload.status == "used" and not t.used_at:
+                t.used_at = datetime.now(timezone.utc)
+            elif payload.status == "normal":
+                t.used_at = None
+    if payload.capture_status is not None:
+        t.capture_status = payload.capture_status
+    if payload.distribution_status is not None:
+        t.distribution_status = payload.distribution_status
+        t.distributed_at = datetime.now(timezone.utc) if payload.distribution_status == "distributed" else None
     log_audit(db, actor_type=admin.role, actor_id=str(admin.id), action="ticket_flags_updated", target_id=str(t.id))
     db.commit()
     return {"ok": True}

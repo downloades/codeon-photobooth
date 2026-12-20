@@ -31,7 +31,7 @@ interface PrintConfig {
 }
 
 export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser; onSelectTicket: (id: number) => void }) {
-  const { toast, webAlert, webConfirm, webPrompt } = useFeedback();
+  const { toast, webAlert, webConfirm, webPrompt, withLoading } = useFeedback();
   const [batches, setBatches] = useState<Batch[]>([]);
   const [items, setItems] = useState<TicketRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -43,7 +43,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
   const [statusFilter, setStatusFilter] = useState("");
   const [isTestFilter, setIsTestFilter] = useState("");
   const [sort, setSort] = useState("management_no");
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   // Batch modal
   const [showIssueModal, setShowIssueModal] = useState(false);
@@ -55,7 +54,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
 
   // PDF modal
   const [showPdfPanel, setShowPdfPanel] = useState(false);
-  const [pdfScope, setPdfScope] = useState<"batch" | "all" | "selected" | "undistributed" | "test" | "reissued">("batch");
+  const [pdfScope, setPdfScope] = useState<"batch" | "all" | "undistributed" | "test" | "reissued">("batch");
   const [pdfBatchId, setPdfBatchId] = useState<number | "">("");
   const [pdfLayout, setPdfLayout] = useState<"4" | "6" | "10">("4");
   const [pdfMode, setPdfMode] = useState<"duplex" | "front_only" | "back_only">("duplex");
@@ -67,7 +66,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
   const load = useCallback(async (isManual = false) => {
     if (isManual) setManualRefreshing(true);
     try {
-      const params = new URLSearchParams({ page: "1", page_size: "2000", sort });
+      const params = new URLSearchParams({ page: "1", page_size: "300", sort });
       if (q.trim()) params.set("q", q.trim());
       if (statusFilter) params.set("status", statusFilter);
       if (isTestFilter) params.set("is_test", isTestFilter);
@@ -115,27 +114,17 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
       return;
     }
     try {
-      await apiFetch("/api/admin/tickets/batches", {
-        method: "POST",
-        body: JSON.stringify({ name: resolvedName, quantity: qty, is_test: batchTest }),
+      await withLoading(`티켓 ${qty}매를 발급하는 중입니다...`, async () => {
+        await apiFetch("/api/admin/tickets/batches", {
+          method: "POST",
+          body: JSON.stringify({ name: resolvedName, quantity: qty, is_test: batchTest }),
+        });
+        setShowIssueModal(false);
+        await load(false);
       });
-      setShowIssueModal(false);
-      await load(false);
       await webAlert(`배치명: ${resolvedName}\n발급 수량: ${qty}건\n\n티켓 발급이 완료되었습니다.`, "티켓 발급 완료");
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "티켓 발급 실패", "error");
-    }
-  };
-
-  const handleVoid = async (t: TicketRow) => {
-    const reason = await webPrompt(`${t.management_no} 무효 처리 사유를 입력하세요 (분실/훼손 등):`, "", "티켓 무효 처리");
-    if (!reason) return;
-    try {
-      await apiFetch(`/api/admin/tickets/${t.id}/void`, { method: "POST", body: JSON.stringify({ reason }) });
-      toast(`${t.management_no} 무효 처리되었습니다.`, "success");
-      load(false);
-    } catch (err) {
-      toast(err instanceof ApiError ? err.detail : "무효 처리 실패", "error");
     }
   };
 
@@ -163,70 +152,17 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
     const pw = await webPrompt("영구 삭제를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
     if (!pw) return;
     try {
-      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
-      await apiFetch(`/api/admin/tickets/${t.id}`, {
-        method: "DELETE",
-        body: JSON.stringify({ confirm_management_no: t.management_no }),
+      await withLoading("티켓을 영구 삭제하는 중입니다...", async () => {
+        await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+        await apiFetch(`/api/admin/tickets/${t.id}`, {
+          method: "DELETE",
+          body: JSON.stringify({ confirm_management_no: t.management_no }),
+        });
+        await load(false);
       });
       toast(`${t.management_no} 영구 삭제 완료`, "success");
-      load(false);
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "삭제 실패", "error");
-    }
-  };
-
-  const handleResetTicketData = async (t: TicketRow) => {
-    const ok = await webConfirm(
-      `${t.management_no} (촬영코드: ${t.capture_code})의 촬영본·개인정보·인화주문·수령기록만 삭제하고\n촬영코드·QR·배부상태는 유지한 채 미사용 상태로 되돌립니다.\n(미인화 예약 인화지는 반환되며, 이미 인화된 수량은 재고에서 유지됩니다)\n계속할까요?`,
-      "티켓 내부 데이터 초기화"
-    );
-    if (!ok) return;
-    const pw = await webPrompt("티켓 내부 데이터 초기화를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
-    if (!pw) return;
-    try {
-      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
-      await apiFetch(`/api/admin/tickets/${t.id}/reset`, { method: "POST" });
-      toast(`${t.management_no} 내부 데이터 초기화 완료 (촬영코드 유지)`, "success");
-      load(false);
-    } catch (err) {
-      toast(err instanceof ApiError ? err.detail : "티켓 초기화 실패", "error");
-    }
-  };
-
-  const handleBulk = async (action: "distribute" | "undistribute" | "claim" | "delete") => {
-    if (selectedIds.length === 0) return;
-    const msg =
-      action === "delete"
-        ? `선택한 ${selectedIds.length}건의 티켓·개인정보·촬영본·사진을 영구 삭제할까요?\n이 작업은 되돌릴 수 없습니다.`
-        : `선택한 ${selectedIds.length}건에 대해 일괄 작업을 실행할까요?`;
-    if (!(await webConfirm(msg, action === "delete" ? "일괄 영구 삭제" : "일괄 작업"))) return;
-    if (action === "delete") {
-      const pw = await webPrompt("일괄 영구 삭제를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
-      if (!pw) return;
-      try {
-        await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
-        const res = await apiFetch<{ updated: number }>("/api/admin/tickets/bulk", {
-          method: "POST",
-          body: JSON.stringify({ ticket_ids: selectedIds, action }),
-        });
-        setSelectedIds([]);
-        toast(`${res.updated}건 일괄 삭제가 완료되었습니다.`, "success");
-        load(false);
-      } catch (err) {
-        toast(err instanceof ApiError ? err.detail : "일괄 삭제 실패", "error");
-      }
-      return;
-    }
-    try {
-      const res = await apiFetch<{ updated: number }>("/api/admin/tickets/bulk", {
-        method: "POST",
-        body: JSON.stringify({ ticket_ids: selectedIds, action }),
-      });
-      setSelectedIds([]);
-      toast(`${res.updated}건 일괄 처리가 완료되었습니다.`, "success");
-      load(false);
-    } catch (err) {
-      toast(err instanceof ApiError ? err.detail : "일괄 작업 실패", "error");
     }
   };
 
@@ -237,7 +173,7 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
         body: JSON.stringify({
           scope: pdfScope,
           batch_id: pdfScope === "batch" ? Number(pdfBatchId) : null,
-          ticket_ids: selectedIds,
+          ticket_ids: [],
           layout_type: pdfLayout,
           mode: pdfMode,
           header_color: pdfHeaderColor,
@@ -251,25 +187,27 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
 
   const downloadPdf = async () => {
     try {
-      const blob = await apiFetch<Blob>("/api/admin/tickets/pdf", {
-        method: "POST",
-        body: JSON.stringify({
-          scope: pdfScope,
-          batch_id: pdfScope === "batch" ? Number(pdfBatchId) : null,
-          ticket_ids: selectedIds,
-          layout_type: pdfLayout,
-          mode: pdfMode,
-          header_color: pdfHeaderColor,
-        }),
-      });
-      const url = URL.createObjectURL(blob);
       const filename = `codeon-tickets-${pdfScope}-${pdfLayout}up-${pdfMode}.pdf`;
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-      setShowPdfPanel(false);
+      await withLoading("A4 양면 티켓 PDF를 생성·다운로드하는 중입니다...", async () => {
+        const blob = await apiFetch<Blob>("/api/admin/tickets/pdf", {
+          method: "POST",
+          body: JSON.stringify({
+            scope: pdfScope,
+            batch_id: pdfScope === "batch" ? Number(pdfBatchId) : null,
+            ticket_ids: [],
+            layout_type: pdfLayout,
+            mode: pdfMode,
+            header_color: pdfHeaderColor,
+          }),
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+        setShowPdfPanel(false);
+      });
       await webAlert(`A4 양면 티켓 PDF 생성 및 다운로드가 완료되었습니다.\n파일명: ${filename}`, "PDF 생성 완료");
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "PDF 생성 실패", "error");
@@ -422,7 +360,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
               <select value={pdfScope} onChange={(e) => setPdfScope(e.target.value as typeof pdfScope)} className="w-full px-3 py-2 border border-stone-300 rounded-lg">
                 <option value="batch">특정 발급 배치</option>
                 <option value="all">전체 발급 티켓</option>
-                <option value="selected">선택한 티켓 ({selectedIds.length}매)</option>
                 <option value="undistributed">미배부 정상 티켓</option>
                 <option value="test">테스트 티켓</option>
                 <option value="reissued">재발급 티켓</option>
@@ -687,17 +624,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
           </select>
         </div>
 
-        {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 text-xs">
-            <span className="font-semibold">{selectedIds.length}건 선택됨:</span>
-            <button onClick={() => handleBulk("claim")} className="px-2.5 py-1 border border-stone-300 rounded bg-white">일괄 수령완료</button>
-            {admin.role === "super_admin" && (
-              <button onClick={() => handleBulk("delete")} className="px-2.5 py-1 border border-red-300 text-red-700 rounded bg-red-50 font-semibold">
-                일괄 영구 삭제
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Table (Desktop) & Cards (Mobile) */}
@@ -706,13 +632,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
           <table className="w-full text-sm text-left">
             <thead className="bg-stone-50 border-b border-stone-200 text-xs text-stone-500">
               <tr>
-                <th className="p-3 w-8">
-                  <input
-                    type="checkbox"
-                    checked={items.length > 0 && selectedIds.length === items.length}
-                    onChange={(e) => setSelectedIds(e.target.checked ? items.map((i) => i.id) : [])}
-                  />
-                </th>
                 <th className="p-3">관리번호 / 대기</th>
                 <th className="p-3">배치 이름</th>
                 <th className="p-3">촬영코드</th>
@@ -725,15 +644,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
             <tbody className="divide-y divide-stone-100">
               {items.map((t) => (
                 <tr key={t.id} className="hover:bg-stone-50">
-                  <td className="p-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(t.id)}
-                      onChange={(e) =>
-                        setSelectedIds((prev) => (e.target.checked ? [...prev, t.id] : prev.filter((x) => x !== t.id)))
-                      }
-                    />
-                  </td>
                   <td className="p-3">
                     <button onClick={() => onSelectTicket(t.id)} className="font-bold text-stone-900 hover:underline">
                       {t.management_no}
@@ -800,24 +710,12 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                   <td className="p-3 text-right space-x-1.5 text-xs whitespace-nowrap">
                     <button onClick={() => onSelectTicket(t.id)} className="px-2 py-1 border border-stone-300 rounded">상세</button>
                     {admin.role === "super_admin" && t.status !== "void" && (
-                      <>
-                        <button onClick={() => handleReissue(t)} className="px-2 py-1 border border-stone-300 rounded">재발급</button>
-                        <button onClick={() => handleVoid(t)} className="px-2 py-1 border border-amber-300 text-amber-800 rounded">무효</button>
-                      </>
+                      <button onClick={() => handleReissue(t)} className="px-2 py-1 border border-stone-300 rounded">재발급</button>
                     )}
                     {admin.role === "super_admin" && (
-                      <>
-                        <button
-                          onClick={() => handleResetTicketData(t)}
-                          className="px-2 py-1 border border-blue-300 text-blue-800 hover:bg-blue-50 rounded"
-                          title="촬영코드/QR/배부상태를 유지하고 내부 데이터만 초기화"
-                        >
-                          내부 초기화
-                        </button>
-                        <button onClick={() => handlePermanentDelete(t)} className="p-1 text-red-600 hover:bg-red-50 rounded" title="영구 삭제">
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
-                      </>
+                      <button onClick={() => handlePermanentDelete(t)} className="p-1 text-red-600 hover:bg-red-50 rounded" title="영구 삭제">
+                        <Trash2 className="w-3.5 h-3.5 inline" />
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -848,11 +746,6 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
               </div>
               <div className="flex gap-2 pt-1 text-xs">
                 <button onClick={() => onSelectTicket(t.id)} className="flex-1 py-1.5 border border-stone-300 rounded font-medium">상세/수령</button>
-                {admin.role === "super_admin" && (
-                  <button onClick={() => handleResetTicketData(t)} className="px-3 py-1.5 border border-blue-300 text-blue-800 rounded font-medium">
-                    내부 초기화
-                  </button>
-                )}
               </div>
             </div>
           ))}

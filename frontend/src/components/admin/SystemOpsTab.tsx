@@ -7,7 +7,7 @@ import PasswordInput from "../ui/PasswordInput";
 import { AdminUser } from "./AdminTypes";
 
 export function FramesSubTab({ admin }: { admin: AdminUser }) {
-  const { toast, webConfirm, webPrompt } = useFeedback();
+  const { toast, webConfirm, webPrompt, withLoading } = useFeedback();
   const [frames, setFrames] = useState<{ id: number; name: string; slug: string; is_active: boolean; sort_order: number; thumb_url: string | null; slots: { x: number; y: number; w: number; h: number }[] }[]>([]);
   const [name, setName] = useState("");
   const [bgFile, setBgFile] = useState<File | null>(null);
@@ -42,18 +42,20 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
       return;
     }
     try {
-      const fd = new FormData();
-      fd.append("name", name);
-      fd.append("bg_file", bgFile);
-      if (ovFile) fd.append("overlay_file", ovFile);
-      const created = await apiFetch<{ id: number }>("/api/admin/frames", { method: "POST", body: fd });
-      setName("");
-      setBgFile(null);
-      setOvFile(null);
-      setFileInputKey((k) => k + 1);
-      setPreviewFrameId(created.id);
+      await withLoading("프레임을 등록하는 중입니다...", async () => {
+        const fd = new FormData();
+        fd.append("name", name);
+        fd.append("bg_file", bgFile);
+        if (ovFile) fd.append("overlay_file", ovFile);
+        const created = await apiFetch<{ id: number }>("/api/admin/frames", { method: "POST", body: fd });
+        setName("");
+        setBgFile(null);
+        setOvFile(null);
+        setFileInputKey((k) => k + 1);
+        setPreviewFrameId(created.id);
+        await load();
+      });
       toast("새 프레임이 등록되었습니다.", "success");
-      load();
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "프레임 등록 실패", "error");
     }

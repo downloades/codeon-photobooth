@@ -28,7 +28,7 @@ export default function ClaimAndRecordsTab({
   selectedTicketId: number | null;
   onSelectTicket: (id: number | null) => void;
 }) {
-  const { toast, webPrompt } = useFeedback();
+  const { toast, webConfirm, webPrompt } = useFeedback();
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<
     "all" | "claimable" | "printing" | "claimed" | "capturing" | "pending" | "flagged"
@@ -61,7 +61,7 @@ export default function ClaimAndRecordsTab({
   };
 
   const searchTickets = useCallback(async () => {
-    const params = new URLSearchParams({ page: "1", page_size: "2000", sort: "management_no" });
+    const params = new URLSearchParams({ page: "1", page_size: "300", sort: "management_no" });
     if (q.trim()) params.set("q", q.trim());
     const res = await apiFetch<{ items: TicketRow[] }>(`/api/admin/tickets?${params}`);
     setResults(res.items);
@@ -188,6 +188,101 @@ export default function ClaimAndRecordsTab({
       await Promise.all([loadDetail(detail.id), searchTickets()]);
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "상태 변경 실패", "error");
+    }
+  };
+
+  const handleToggleDistribute = async () => {
+    if (!detail) return;
+    const nextAction = detail.distribution_status === "distributed" ? "undistribute" : "distribute";
+    try {
+      await apiFetch("/api/admin/tickets/bulk", {
+        method: "POST",
+        body: JSON.stringify({ ticket_ids: [detail.id], action: nextAction }),
+      });
+      toast(nextAction === "distribute" ? "배부됨 처리 완료" : "미배부 처리 완료", "success");
+      await Promise.all([loadDetail(detail.id), searchTickets()]);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "배부 상태 변경 실패", "error");
+    }
+  };
+
+  const handleUpdateTicketFields = async (patch: { status?: string; capture_status?: string; distribution_status?: string }) => {
+    if (!detail) return;
+    try {
+      if (patch.status && patch.status !== "void" && (detail.status === "void" || detail.is_lost)) {
+        const pw = await webPrompt("티켓 무효 상태를 해제하려면 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 확인", true);
+        if (!pw) return;
+        await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      }
+      await apiFetch(`/api/admin/tickets/${detail.id}/flags`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      toast("티켓 상태가 변경되었습니다.", "success");
+      await Promise.all([loadDetail(detail.id), searchTickets()]);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "상태 변경 실패", "error");
+    }
+  };
+
+  const handleReissueDetail = async () => {
+    if (!detail) return;
+    const reason = await webPrompt(`${detail.management_no} 재발급 사유를 입력하세요:`, "", "티켓 재발급");
+    if (!reason || !reason.trim()) return;
+    try {
+      const res = await apiFetch<{ management_no: string; is_claim_only: boolean }>(`/api/admin/tickets/${detail.id}/reissue`, {
+        method: "POST",
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      toast(`재발급 완료: ${res.management_no} (${res.is_claim_only ? "수령 전용" : "촬영 가능"})`, "success");
+      await Promise.all([loadDetail(detail.id), searchTickets()]);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "재발급 실패", "error");
+    }
+  };
+
+  const handleResetTicketDataDetail = async () => {
+    if (!detail) return;
+    const ok = await webConfirm(
+      `${detail.management_no} (촬영코드: ${detail.capture_code})의 촬영본·개인정보·인화주문·수령기록만 삭제하고\n촬영코드·QR·배부상태는 유지한 채 미사용 상태로 되돌립니다.\n(미인화 예약 인화지는 반환되며, 이미 인화된 수량은 재고에서 유지됩니다)\n계속할까요?`,
+      "티켓 내부 데이터 초기화"
+    );
+    if (!ok) return;
+    const pw = await webPrompt("티켓 내부 데이터 초기화를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+    if (!pw) return;
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      await apiFetch(`/api/admin/tickets/${detail.id}/reset`, { method: "POST" });
+      toast(`${detail.management_no} 내부 데이터 초기화 완료 (촬영코드 유지)`, "success");
+      setUnmaskedPii(null);
+      await Promise.all([loadDetail(detail.id), searchTickets()]);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "티켓 초기화 실패", "error");
+    }
+  };
+
+  const handlePermanentDeleteDetail = async () => {
+    if (!detail) return;
+    const ok = await webConfirm(
+      `${detail.management_no}의 모든 개인정보·촬영본·최종 사진이 영구 삭제됩니다.\n계속할까요?`,
+      "티켓 영구 삭제"
+    );
+    if (!ok) return;
+    const pw = await webPrompt("영구 삭제를 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+    if (!pw) return;
+    try {
+      await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+      await apiFetch(`/api/admin/tickets/${detail.id}`, {
+        method: "DELETE",
+        body: JSON.stringify({ confirm_management_no: detail.management_no }),
+      });
+      toast(`${detail.management_no} 영구 삭제 완료`, "success");
+      setUnmaskedPii(null);
+      setDetail(null);
+      onSelectTicket(null);
+      searchTickets();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "삭제 실패", "error");
     }
   };
 
@@ -383,7 +478,7 @@ export default function ClaimAndRecordsTab({
                     : "미촬영"}
                 </p>
               </div>
-              <div className="flex gap-2 text-xs">
+              <div className="flex flex-wrap gap-1.5 text-xs">
                 <button
                   onClick={handleToggleImportant}
                   className={`px-3 py-1.5 rounded border flex items-center gap-1 ${detail.is_important ? "bg-amber-100 border-amber-400 text-amber-900 font-semibold" : "border-stone-300"}`}
@@ -391,12 +486,84 @@ export default function ClaimAndRecordsTab({
                   <Flag className="w-3.5 h-3.5" /> 중요
                 </button>
                 <button
+                  onClick={handleToggleDistribute}
+                  className={`px-3 py-1.5 rounded border ${detail.distribution_status === "distributed" ? "bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold" : "border-stone-300 text-stone-700"}`}
+                >
+                  {detail.distribution_status === "distributed" ? "배부됨" : "미배부"}
+                </button>
+                <button
                   onClick={handleToggleVoid}
                   className={`px-3 py-1.5 rounded border ${detail.status === "void" || detail.is_lost ? "bg-red-100 border-red-400 text-red-900 font-semibold" : "border-stone-300"}`}
                 >
                   {detail.status === "void" || detail.is_lost ? "티켓 무효됨 (해제)" : "티켓 무효"}
                 </button>
+                {admin.role === "super_admin" && detail.status !== "void" && (
+                  <button
+                    onClick={handleReissueDetail}
+                    className="px-3 py-1.5 rounded border border-stone-300 hover:bg-stone-50"
+                  >
+                    재발급
+                  </button>
+                )}
+                {admin.role === "super_admin" && (
+                  <>
+                    <button
+                      onClick={handleResetTicketDataDetail}
+                      className="px-3 py-1.5 rounded border border-blue-300 text-blue-800 hover:bg-blue-50 font-semibold"
+                      title="촬영코드/QR/배부상태를 유지하고 내부 데이터만 초기화"
+                    >
+                      내부 초기화
+                    </button>
+                    <button
+                      onClick={handlePermanentDeleteDetail}
+                      className="px-2.5 py-1.5 rounded border border-red-300 text-red-700 hover:bg-red-50 flex items-center gap-1"
+                      title="영구 삭제"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> 영구 삭제
+                    </button>
+                  </>
+                )}
               </div>
+            </div>
+
+            {/* Direct Status Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <label className="block">
+                <span className="text-stone-500 font-semibold block mb-1">티켓 상태</span>
+                <select
+                  value={detail.status}
+                  onChange={(e) => handleUpdateTicketFields({ status: e.target.value })}
+                  className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg bg-white font-medium"
+                >
+                  <option value="normal">정상 (미사용)</option>
+                  <option value="used">사용완료</option>
+                  <option value="void">무효</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-stone-500 font-semibold block mb-1">촬영 상태</span>
+                <select
+                  value={detail.capture_status}
+                  onChange={(e) => handleUpdateTicketFields({ capture_status: e.target.value })}
+                  className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg bg-white font-medium"
+                >
+                  <option value="not_started">미촬영</option>
+                  <option value="in_progress">촬영중</option>
+                  <option value="completed">촬영완료</option>
+                  <option value="needs_check">확인필요</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-stone-500 font-semibold block mb-1">배부 상태</span>
+                <select
+                  value={detail.distribution_status}
+                  onChange={(e) => handleUpdateTicketFields({ distribution_status: e.target.value })}
+                  className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg bg-white font-medium"
+                >
+                  <option value="undistributed">미배부</option>
+                  <option value="distributed">배부됨</option>
+                </select>
+              </label>
             </div>
 
             {/* Recipient PII (Masked by default!) */}

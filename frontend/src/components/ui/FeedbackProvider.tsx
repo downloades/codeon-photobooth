@@ -31,6 +31,7 @@ interface FeedbackContextValue {
   webAlert: (message: string, title?: string) => Promise<void>;
   webConfirm: (message: string, title?: string) => Promise<boolean>;
   webPrompt: (message: string, defaultValue?: string, title?: string, isPassword?: boolean) => Promise<string | null>;
+  withLoading: <T>(message: string, task: () => Promise<T>) => Promise<T>;
 }
 
 const FeedbackContext = createContext<FeedbackContextValue | null>(null);
@@ -47,6 +48,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [promptState, setPromptState] = useState<PromptState | null>(null);
   const [dbResetting, setDbResetting] = useState(false);
+  const [loadingMsg, setLoadingMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -107,8 +109,17 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const withLoading = useCallback(async <T,>(message: string, task: () => Promise<T>): Promise<T> => {
+    setLoadingMsg(message);
+    try {
+      return await task();
+    } finally {
+      setLoadingMsg(null);
+    }
+  }, []);
+
   return (
-    <FeedbackContext.Provider value={{ toast, webAlert, webConfirm, webPrompt }}>
+    <FeedbackContext.Provider value={{ toast, webAlert, webConfirm, webPrompt, withLoading }}>
       {children}
 
       {/* Top-center floating web toast banner */}
@@ -263,6 +274,18 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </form>
+        </div>,
+        document.body
+      )}
+
+      {/* Global Action Loading Spinner Overlay */}
+      {loadingMsg && !dbResetting && createPortal(
+        <div className="fixed inset-0 w-screen h-dvh z-[9990] bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4 select-none">
+          <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl px-8 py-6 max-w-sm w-full flex flex-col items-center text-center gap-3">
+            <Loader2 className="w-10 h-10 text-stone-900 animate-spin" />
+            <div className="text-base font-bold text-stone-900">{loadingMsg}</div>
+            <div className="text-xs text-stone-500">잠시만 기다려 주세요.</div>
+          </div>
         </div>,
         document.body
       )}

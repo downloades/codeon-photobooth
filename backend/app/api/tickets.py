@@ -307,6 +307,7 @@ def list_tickets(
     query = (
         db.query(Ticket)
         .options(
+            joinedload(Ticket.batch),
             joinedload(Ticket.recipient),
             joinedload(Ticket.print_order),
             joinedload(Ticket.claim_record),
@@ -1044,9 +1045,10 @@ def bulk_ticket_action(
     db: Session = Depends(get_db),
 ):
     admin, sess = auth
-    if payload.action == "delete":
+    if payload.action in ("delete", "reset"):
+        action_label = "일괄 영구 삭제" if payload.action == "delete" else "일괄 내부 초기화"
         if admin.role != "super_admin" or not sess.reauth_until or sess.reauth_until.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
-            raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail="일괄 영구 삭제를 위해 비밀번호 재인증이 필요합니다.")
+            raise HTTPException(status_code=status.HTTP_428_PRECONDITION_REQUIRED, detail=f"{action_label}를 위해 비밀번호 재인증이 필요합니다.")
         sess.reauth_until = None
         db.commit()
 
@@ -1089,6 +1091,17 @@ def bulk_ticket_action(
                 if not db.query(RetiredIdentifier).filter(RetiredIdentifier.kind == kind, RetiredIdentifier.value == val).first():
                     db.add(RetiredIdentifier(kind=kind, value=val))
             _cleanup_ticket_files_and_delete(db, t, storage)
+            updated += 1
+        elif payload.action == "reset":
+            if t.print_order:
+                active_jobs = (
+                    db.query(PrintJob)
+                    .filter(PrintJob.order_id == t.print_order.id, PrintJob.status.in_(["locked", "downloading", "printing"]))
+                    .count()
+                )
+                if active_jobs > 0:
+                    continue
+            reset_ticket_internal_data(db, t, storage)
             updated += 1
     if payload.action == "delete" and updated > 0:
         _cleanup_empty_batches(db)
