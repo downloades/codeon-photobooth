@@ -10,6 +10,11 @@
 치동고등학교 코딩 동아리 **코드온(CODEON)** 2026년 동아리 발표회(2026.12.24) 실운영을 위해 제작된 풀스택 포토부스 시스템입니다.  
 티켓 발급(QR/코드) → 태블릿 키오스크 4컷 촬영 → 1200×1800 이미지 합성 → Windows 인쇄 에이전트 무음 출력 → 전광판 실시간 안내 → 사진 다운로드(`/share`) → 관리자 수령·재고·백업 관리까지 하나의 파이프라인으로 동작합니다.
 
+> [!NOTE]
+> **실운영 기준 기기 및 개발 PC 검증 환경**
+> - **실운영 기준 기기**: **Windows 11** (인화 PC · 개발 PC) + **Android — Samsung Galaxy Tab S6 Lite** (촬영 태블릿)
+> - **검증된 개발/빌드 환경 버전**: `Windows 11 Pro (10.0.26200)` · `Node.js v24.15.0` · `npm 11.12.1` · `Python 3.13.9` · `.NET SDK 8.0.425`
+
 ---
 
 ## 1. 전체 시스템 아키텍처
@@ -37,14 +42,14 @@ flowchart LR
     Client -->|HTTPS 443| N
     N -->|/api/* 프록시| F
     F <--> DB
-    PA -->|HTTPS Polling<br/>/api/print-agent/*| N
+    PA -->|HTTPS Polling<br/>/api/agent/*| N
     PA -->|Windows Print Spooler| PR
 ```
 
 > [!IMPORTANT]
 > **설계상 핵심 제약 2가지 (코드 수정 시 반드시 유지)**
 > 1. **백엔드 단일 워커 (`--workers 1`)**: SQLite WAL 동시 쓰기 경합 방지 및 인메모리 상태(`reset_lock.py`, `print_readiness.py`) 일관성 유지를 위해 `uvicorn`은 반드시 단일 워커로 실행합니다.
-> 2. **인화 에이전트 아웃바운드 폴링**: `CodeonPrintAgent.exe`가 서버를 향해 `/api/print-agent/*`를 주기적으로 폴링하므로, 학교/행사장 내부망 PC에서도 **포트포워딩이나 방화벽 인바운드 개방 없이** 바로 인쇄할 수 있습니다.
+> 2. **인화 에이전트 아웃바운드 폴링**: `CodeonPrintAgent.exe`가 서버를 향해 `/api/agent/*`를 주기적으로 폴링하므로, 학교/행사장 내부망 PC에서도 **포트포워딩이나 방화벽 인바운드 개방 없이** 바로 인쇄할 수 있습니다.
 
 ---
 
@@ -54,7 +59,9 @@ flowchart LR
 
 #### 방법 A. 클라우드 서버 + 현장 기기 분산 연결 (실운영 표준)
 - **구성**: Ubuntu 클라우드 서버(`https://photo.cdoeroom.cloud`)에 웹과 백엔드를 띄워두고, 현장의 모든 기기가 각자 인터넷(학교 Wi-Fi 또는 핫스팟)으로 접속합니다.
-  - **촬영 태블릿**: 브라우저/PWA로 `https://photo.cdoeroom.cloud` 접속
+  - **촬영 태블릿**: Samsung Galaxy Tab S6 Lite 브라우저/PWA로 `https://photo.cdoeroom.cloud` 접속
+    - 태블릿을 **가로/세로로 자유롭게 돌려도** 화면 회전 상태가 유지되며, PC 웹캠에서도 동일하게 촬영할 수 있습니다.
+    - 단, **기본 촬영 및 합성 비율은 세로 3:4(`510×680`, 전체 `1200×1800` 세로 4컷)** 기준으로 설계되어 있습니다.
   - **전광판 모니터/노트북**: `https://photo.cdoeroom.cloud/display` 접속 후 `DISPLAY_DEVICE_TOKEN` 입력
   - **운영자 PC/태블릿**: `https://photo.cdoeroom.cloud/admin` 접속
   - **인화 전용 Windows PC**: **Canon SELPHY CP1500**을 USB로 연결하고 `CodeonPrintAgent.exe` 실행 (서버 주소 `https://photo.cdoeroom.cloud`)
@@ -63,8 +70,8 @@ flowchart LR
 - **구성**: Windows 노트북 1대에서 루트의 [`run.bat`](run.bat)을 실행해 백엔드(`:8000`)와 프론트엔드(`:5173`)를 동시에 띄우고, 같은 PC에서 `CodeonPrintAgent.exe`(서버 주소 `http://localhost:8000`)를 실행합니다.
 
 > [!WARNING]
-> **사설 IP(`http://192.168.x.x:5173`) 접속 시 카메라 차단 주의**  
-> 브라우저는 보안 정책상 **`https://` 또는 `http://localhost`**에서만 카메라(`getUserMedia`)를 허용합니다. 로컬 PC에 외부 태블릿을 붙이려면 반드시 HTTPS(Nginx/터널 등)를 거쳐야 합니다.
+> **HTTPS가 아니면 카메라(사진 촬영)가 안 켜지는 이유**  
+> 브라우저는 보안 정책(`Secure Context`)상 **`https://` 또는 `http://localhost`**에서만 `navigator.mediaDevices.getUserMedia()`(카메라 접근)를 허용합니다. 로컬 PC에 외부 태블릿을 사설 IP(`http://192.168.x.x:5173`)로 직접 연결하면 카메라가 차단되므로, 외부 태블릿 연결 시에는 반드시 HTTPS(Nginx + SSL 또는 터널)를 거쳐야 합니다.
 
 #### 방법 C. 인화 PC 교체 / 다중 운영 비상 연결
 - 현장 인화 노트북이나 USB 드라이버에 문제가 생길 경우, 미리 드라이버가 잡힌 다른 Windows PC에서 `print-agent-dist.zip`을 풀어 실행한 뒤 `/admin` → **인화 관리**에서 새 에이전트 토큰을 발급받아 입력하면 대기열에 쌓여 있던 작업을 그대로 이어서 인쇄할 수 있습니다.
@@ -83,8 +90,8 @@ flowchart LR
    - 대표 수령인 정보와 개인정보 동의를 입력하고 프레임을 고른 뒤 4컷을 촬영합니다(최대 1회 재촬영 가능).
    - 인화 매수를 선택해 확정하면 백엔드(`image_service.py`)가 `1200×1800` 합성 이미지를 생성하고, 인화지 재고를 예약·차감한 뒤 인화 대기열에 작업을 넣습니다.
 3. **무음 자동 인화 & 전광판 안내**
-   - `CodeonPrintAgent.exe`가 `/api/print-agent/*`를 주기적으로 폴링하여 대기 중인 합성 이미지와 매수만 받아옵니다(개인정보는 에이전트로 전송되지 않음).
-   - Windows Print Spooler를 통해 확인 창 없이(`StandardPrintController`) Canon SELPHY CP1500으로 인쇄하고, 결과를 서버에 보고하면 `/display` 전광판 대기번호 상태가 실시간으로 갱신됩니다.
+   - `CodeonPrintAgent.exe`가 `/api/agent/heartbeat` · `/api/agent/poll`로 주기적 폴링을 수행해 대기 중인 합성 이미지와 매수만 받아옵니다(개인정보는 에이전트로 전송되지 않음).
+   - Windows Print Spooler를 통해 확인 창 없이(`StandardPrintController`) Canon SELPHY CP1500으로 인쇄하고, 결과를 `/api/agent/jobs/{jobId}/report`로 보고하면 `/display` 전광판 대기번호 상태가 실시간으로 갱신됩니다.
 4. **수령 및 사진 파일 다운로드 (`/share`)**
    - 운영자가 `/admin`에서 대기번호·수령인을 확인해 인화지를 전달하고 **수령 완료** 처리합니다(중복 수령 차단).
    - 방문객은 티켓 뒷면이나 전광판에 안내된 `/share` 페이지에서 본인 코드로 완성본 사진 파일을 저장할 수 있습니다.
@@ -326,12 +333,29 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 2. **ZIP 다운로드 및 압축 해제**: GitHub 저장소 우측 **Releases**에서 `print-agent-dist.zip`을 내려받아 원하는 폴더에 압축을 풉니다.
    - `.NET 8`이 없는 일반 PC: `self-contained\CodeonPrintAgent.exe` 실행 (같은 폴더의 `.dll` 파일들과 함께 유지)
    - `.NET 8`이 이미 설치된 PC: 루트의 `CodeonPrintAgent.exe` 실행
-3. **서버(관리자 웹)에서 에이전트 토큰 발급**:
+3. **Windows SmartScreen(PC 보호) 경고창 통과 방법**:
+   - 처음 실행 시 코드 서명 인증서가 없는 자체 빌드 `.exe`이기 때문에 아래와 같은 **"Windows의 PC 보호"** 파란 창이 뜹니다.
+   - 창 왼쪽의 **`추가 정보`** 글자를 누른 뒤 아래에 나타나는 **`실행`** 버튼을 클릭하면 정상 실행됩니다.
+
+   | Windows SmartScreen 차단 화면 (`추가 정보` → `실행` 클릭) |
+   | :---: |
+   | ![Windows SmartScreen 경고창](docs/images/smartscreen-warning.png) |
+
+4. **서버(관리자 웹)에서 에이전트 토큰 발급**:
    - 관리자 페이지(`https://<도메인>/admin`) 로그인 → **인화 관리** 탭에서 새 Print Agent 등록 후 **에이전트 토큰** 복사
-4. **에이전트 설정 및 연결**:
-   - **서버 주소**: `https://photo.cdoeroom.cloud` (또는 변경한 `https://<새 도메인>`)
-   - **에이전트 토큰**: 3번에서 복사한 토큰
-   - **프린터**: `Canon SELPHY CP1500` · **용지 크기**: `Postcard` (100×148mm)
+5. **에이전트 설정·버튼 사용법 및 서버 송수신 구조**:
+   - 트레이 아이콘(또는 설정 창)에서 아래 항목을 입력하고 **`설정 저장`**을 누릅니다:
+     - **서버 주소**: `https://photo.cdoeroom.cloud` (또는 변경한 `https://<새 도메인>`)
+     - **에이전트 토큰**: 4번에서 복사한 토큰 (Windows DPAPI로 암호화 저장됨)
+     - **프린터**: **`새로고침`** 클릭 후 `Canon SELPHY CP1500` 선택 → **`드라이버 설정(여백없음)`**으로 `Postcard (100×148mm)` / 여백없음 확인
+   - **주요 버튼 설명**:
+     - **`로컬 테스트 인화`**: 서버 연결 없이 프린터 드라이버가 정상 출력되는지 테스트 인쇄
+     - **`수동 인화(파일)`**: 로컬에 저장된 이미지 파일을 직접 선택해 즉시 인쇄
+     - **`일시정지`** / **`완전 종료`**: 대기열 폴링 일시 중단 또는 트레이 앱 종료
+   - **서버 ↔ 에이전트 송수신 구조**:
+     - `POST /api/agent/heartbeat` (에이전트 온라인/프린터 상태 보고)
+     - `POST /api/agent/poll` (대기 중인 인쇄 작업 조회 → 완성본 이미지 `GET` 다운로드)
+     - Windows Print Spooler 무음 인쇄 완료 후 `POST /api/agent/jobs/{jobId}/report`로 성공/실패 보고
 
 ### 5) 프로덕션 배포 (Ubuntu + Nginx + systemd)
 - **서버 요구사항**: Ubuntu, Python 3.11+, Node.js 20+, Nginx, Certbot, `fonts-nanum`, `sqlite3`
@@ -347,7 +371,40 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ---
 
-## 9. 상세 문서 목록 (`docs/`)
+## 9. 관리자 제어 범위 · 비밀번호 변경 · 오류 트러블슈팅
+
+### 1) `/admin`에서 수정 가능한 항목과 적용 범위
+| 탭 | 수정/제어 가능한 항목 | 반영 시점 및 범위 |
+| --- | --- | --- |
+| **대시보드 / 티켓 관리** | 티켓 일괄 발급, A4 양면 PDF X/Y(mm) 보정, 티켓 재발급·영구삭제 | DB 즉시 반영 (재발급 시 기존 촬영본 연결 유지 가능) |
+| **인화 관리** | 인화 대기열 재인쇄·취소, Print Agent 등록·토큰 재발급 | 에이전트 다음 폴링 주기에 즉시 반영 |
+| **수령 · 기록** | 개인정보 마스킹 해제(비밀번호 재인증 60초 TTL), 수령 완료 처리, Excel/CSV 내보내기 | 즉시 반영 (열람 내역은 감사 로그에 기록) |
+| **재고 관리** | 인화지 보유 수량 설정·증감 | 키오스크 매수 선택 및 접수 가능 여부 즉시 반영 |
+| **시스템 · 운영** | 프레임 추가/활성·비활성/슬롯 좌표 수정/삭제, 부스 일시정지·안내문구, 행사명·보관일수, DB 백업·초기화 | 키오스크·전광판·공유 페이지에 즉시 반영 |
+
+### 2) 관리자 비밀번호 변경 / 재설정 방법
+현재 UI 상 비밀번호 변경 메뉴 대신 서버 CLI([`backend/app/cli.py`](backend/app/cli.py))로 **기존 계정의 비밀번호를 즉시 덮어쓰거나** 새 계정을 만들 수 있습니다 (최소 8자 이상):
+```bash
+cd backend
+# Windows: .venv\Scripts\python.exe  |  Ubuntu: .venv/bin/python
+python -m app.cli create-admin --username admin --role super_admin
+# 실행 후 프롬프트에 새 비밀번호 입력 (기존 admin 계정의 비밀번호가 즉시 변경됨)
+```
+
+### 3) 오류 발생 시 트러블슈팅 (어디서 무엇을 볼 것인가)
+
+| 증상 / 오류 | 확인할 위치 (로그 & 화면) | 원인 및 해결 방법 |
+| --- | --- | --- |
+| **웹 `500 Internal Server Error`** | 1. Ubuntu: `sudo journalctl -u codeon-photobooth.service -n 100 --no-pager`<br/>2. 로그 파일: `data/logs/`<br/>3. `/admin` → `시스템 · 운영` → **오류 로그** | 백엔드 예외(DB 잠금, 디스크 부족, 잘못된 이미지 파일 등). 로그의 Traceback 확인 후 조치 및 `./restart.sh` |
+| **웹 `502 Bad Gateway` / 접속 불가** | `sudo systemctl status codeon-photobooth.service`<br/>`/var/log/nginx/error.log` | `8010` 포트 백엔드가 꺼진 상태. `./restart.sh`로 백엔드 재시작 및 Nginx reload |
+| **웹 `413 Request Entity Too Large`** | `/var/log/nginx/error.log` | 업로드 이미지가 Nginx 제한(`client_max_body_size 15M`) 초과. 용량 축소 또는 Nginx 설정 상향 |
+| **프린트가 안 될 때 (대기열에만 쌓임)** | 1. Windows **프린터 대기열**(`제어판 → 장치 및 프린터`)<br/>2. `CodeonPrintAgent.exe` 창 로그<br/>3. `/admin` → **인화 관리** | ① Windows 대기열에 걸려 출력 안 될 때: **대기열 모두 취소** 후 Canon SELPHY CP1500 공식 드라이버·`Postcard` 용지 재확인<br/>② 에이전트 오프라인/`401` 오류: `/admin`에서 토큰 재발급 후 에이전트에 다시 저장<br/>③ 다른 노트북에서 드라이버 호환이 안 될 때: 미리 검증된 PC에 `print-agent-dist.zip`을 옮겨 실행 |
+| **태블릿 카메라가 안 켜질 때** | 브라우저 주소창(`https://` 여부) 및 사이트 카메라 권한 | `http://192.168.x.x` 같은 비암호화 주소에서는 브라우저가 카메라를 차단함 → 반드시 `https://` 또는 `localhost`로 접속 |
+| **키오스크에 "점검 중" 배너가 뜰 때** | `/admin` → `시스템 · 운영` → 부스 접수 상태 / 재고 수량 | 운영자가 부스를 일시정지했거나 인화지 재고가 `0`일 때 발생. 재고 충전 및 일시정지 해제 |
+
+---
+
+## 10. 상세 문서 목록 (`docs/`)
 
 - [`docs/OPERATION_MANUAL.md`](docs/OPERATION_MANUAL.md): 현장 운영 매뉴얼 (태블릿·전광판·프린터 세팅, 티켓 PDF 인쇄, 백업/개인정보 파기)
 - [`docs/UBUNTU_DEPLOY_GUIDE.md`](docs/UBUNTU_DEPLOY_GUIDE.md): Ubuntu + Nginx + Certbot + systemd 배포 상세 가이드
