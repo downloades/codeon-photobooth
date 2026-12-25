@@ -32,7 +32,48 @@
 
 ---
 
-## 2. 도메인·URL·포트 지정 위치 (이전/재사용 시 필수 확인)
+## 2. 실제 현장 연결 방식 및 운영 구조
+
+### 1) 여러 가지 연결·구성 방법
+
+#### 방법 A. 클라우드 서버 + 현장 기기 분산 연결 (실운영 표준)
+- **구성**: Ubuntu 클라우드 서버(`https://photo.cdoeroom.cloud`)에 웹과 백엔드를 띄워두고, 현장의 모든 기기가 각자 인터넷(학교 Wi-Fi 또는 핫스팟)으로 접속합니다.
+  - **촬영 태블릿**: 브라우저/PWA로 `https://photo.cdoeroom.cloud` 접속 (HTTPS 환경이므로 카메라 권한 정상 동작)
+  - **전광판 모니터/노트북**: `https://photo.cdoeroom.cloud/display` 접속 후 `DISPLAY_DEVICE_TOKEN` 입력
+  - **운영자 PC/태블릿**: `https://photo.cdoeroom.cloud/admin` 접속
+  - **인화 전용 Windows PC**: **Canon SELPHY CP1500**을 USB로 연결하고 `CodeonPrintAgent.exe` 실행 (서버 주소 `https://photo.cdoeroom.cloud`)
+- **핵심 장점**: 인화 에이전트가 서버를 향해 **아웃바운드 HTTPS 폴링(`/api/print-agent/*`)**을 수행하므로, 학교/행사장 내부망에 있어도 별도의 포트포워딩이나 방화벽 개방 없이 바로 인쇄가 됩니다.
+
+#### 방법 B. 로컬 PC 단독 연결 (개발·사전 테스트·오프라인 비상용)
+- **구성**: Windows 노트북 1대에서 루트의 `run.bat`을 실행해 백엔드(`:8000`)와 프론트엔드(`:5173`)를 동시에 띄우고, 같은 PC에서 `CodeonPrintAgent.exe`(서버 주소 `http://localhost:8000`)를 실행합니다.
+- **카메라 보안 주의**: 브라우저는 보안 정책상 **`https://` 또는 `http://localhost`**에서만 웹캠/태블릿 카메라(`getUserMedia`)를 허용합니다. 따라서 다른 태블릿에서 로컬 PC의 사설 IP(`http://192.168.x.x:5173`)로 접속하면 카메라가 차단되므로, 외부 태블릿을 연결하려면 반드시 HTTPS(Nginx/터널 등)를 거쳐야 합니다.
+
+#### 방법 C. 인화 PC 교체 / 다중 운영 비상 연결
+- 현장 인화 노트북이나 USB 드라이버에 문제가 생길 경우, 미리 드라이버가 잡힌 다른 Windows PC에서 `print-agent-dist.zip`을 풀어 실행한 뒤 `/admin` → **인화 관리**에서 새 에이전트 토큰을 발급받아 입력하면 대기열에 쌓여 있던 작업을 그대로 이어서 인쇄할 수 있습니다.
+
+---
+
+### 2) 실제 현장 운영 흐름 (End-to-End 구조)
+
+1. **사전 준비 (행사 시작 전)**
+   - `/admin` → **프레임 관리**에서 1200×1800 PNG 프레임(배경/오버레이)을 등록합니다.
+   - **재고 관리**에서 보유 중인 인화지 수량을 입력합니다.
+   - **티켓 관리**에서 참가 인원만큼 티켓을 일괄 발급하고 **A4 양면 티켓 PDF**(4/6/10매)로 출력·재단합니다. (`정렬 테스트 PDF`로 앞뒷면 X/Y mm 오차 보정)
+   - 인화 PC에 `CodeonPrintAgent.exe`를 연결해 온라인 상태를 확인하고, 전광판 모니터에 `/display`를 띄워둡니다.
+2. **부스 촬영 (태블릿 `/`)**
+   - 방문객이 티켓 앞면의 QR 코드를 스캔하거나 촬영 코드를 입력합니다.
+   - 대표 수령인 정보와 개인정보 동의를 입력하고 프레임을 고른 뒤 4컷을 촬영합니다(최대 1회 재촬영 가능).
+   - 인화 매수를 선택해 확정하면 백엔드(Pillow)가 1200×1800 합성 이미지를 생성하고, 인화지 재고를 예약·차감한 뒤 인화 대기열에 작업을 넣습니다.
+3. **무음 자동 인화 & 전광판 안내**
+   - `CodeonPrintAgent.exe`가 `/api/print-agent/*`를 주기적으로 폴링하여 대기 중인 합성 이미지와 매수만 받아옵니다(개인정보는 에이전트로 전송되지 않음).
+   - Windows Print Spooler를 통해 확인 창 없이(`StandardPrintController`) Canon SELPHY CP1500으로 인쇄하고, 결과를 서버에 보고하면 `/display` 전광판 대기번호 상태가 실시간으로 갱신됩니다.
+4. **수령 및 사진 파일 다운로드 (`/share`)**
+   - 운영자가 `/admin`에서 대기번호·수령인을 확인해 인화지를 전달하고 **수령 완료** 처리합니다(중복 수령 차단).
+   - 방문객은 티켓 뒷면이나 전광판에 안내된 `/share` 페이지에서 본인 코드로 완성본 사진 파일을 저장할 수 있습니다.
+
+---
+
+## 3. 도메인·URL·포트 지정 위치 (이전/재사용 시 필수 확인)
 
 현재 코드와 배포 설정에는 운영 도메인 **`photo.cdoeroom.cloud`** 및 백엔드 포트 **`8010`**이 아래와 같이 지정되어 있습니다.  
 다른 도메인이나 서버 경로로 이전할 경우 아래 파일들을 함께 수정해야 합니다.
@@ -52,7 +93,7 @@
 
 ---
 
-## 3. 기술 스택 및 주요 구성 요소
+## 4. 기술 스택 및 주요 구성 요소
 
 ### 1) Frontend (`frontend/`)
 - **스택**: React 18, TypeScript, Vite 6, Tailwind CSS v4, React Router v7, `jsqr`, `lucide-react`
@@ -93,7 +134,7 @@
 
 ---
 
-## 4. 디렉토리 구조
+## 5. 디렉토리 구조
 
 ```text
 codeon-photobooth/
@@ -135,7 +176,7 @@ codeon-photobooth/
 
 ---
 
-## 5. 로컬 개발 환경 실행 및 테스트
+## 6. 로컬 개발 환경 실행 및 테스트
 
 ### 1) Backend (FastAPI + SQLite WAL)
 ```bash
@@ -203,7 +244,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ---
 
-## 6. 프로덕션 배포 (Ubuntu + Nginx + systemd)
+## 7. 프로덕션 배포 (Ubuntu + Nginx + systemd)
 
 - **서버 요구사항**: Ubuntu, Python 3.11+, Node.js 20+, Nginx, Certbot, `fonts-nanum`, `sqlite3`
 - **배포 전 확인 사항**:
@@ -221,7 +262,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ---
 
-## 7. 상세 문서 목록 (`docs/`)
+## 8. 상세 문서 목록 (`docs/`)
 
 - [`docs/OPERATION_MANUAL.md`](docs/OPERATION_MANUAL.md): 현장 운영 매뉴얼 (태블릿·전광판·프린터 세팅, 티켓 PDF 인쇄, 백업/개인정보 파기)
 - [`docs/UBUNTU_DEPLOY_GUIDE.md`](docs/UBUNTU_DEPLOY_GUIDE.md): Ubuntu + Nginx + Certbot + systemd 배포 상세 가이드
