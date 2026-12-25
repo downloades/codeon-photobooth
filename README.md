@@ -17,7 +17,8 @@ A full-stack photobooth system built for the **CODEON** coding club at **Chidong
 It handles the complete pipeline: Ticket Issuance (QR/Code) → Tablet Kiosk 4-Cut Capture → `1200×1800` Image Compositing → Silent Windows Print Agent Output → Live Display Board → Photo Download (`/share`) → Admin Claim, Inventory, and Backup Management.
 
 > [!NOTE]
-> **Reference Hardware & Verified Development Environment**
+> **Reference Hardware, UI Language & Verified Development Environment**
+> - **Application Language**: All user-facing UIs (Kiosk, Admin Console, Display Board, Share Page, and Windows Print Agent) and API error messages are implemented in **Korean (`ko-KR`)**.
 > - **Target Production Hardware**: **Windows 11** (Print PC / Dev PC) + **Android — Samsung Galaxy Tab S6 Lite** (Kiosk Tablet)
 > - **Verified PC Environment**: `Windows 11 Pro (10.0.26200)` · `Node.js v24.15.0` · `npm 11.12.1` · `Python 3.13.9` · `.NET SDK 8.0.425`
 
@@ -232,7 +233,8 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 티켓 발급(QR/코드) → 태블릿 키오스크 4컷 촬영 → 1200×1800 이미지 합성 → Windows 인쇄 에이전트 무음 출력 → 전광판 실시간 안내 → 사진 다운로드(`/share`) → 관리자 수령·재고·백업 관리까지 하나의 파이프라인으로 동작합니다.
 
 > [!NOTE]
-> **실운영 기준 기기 및 개발 PC 검증 환경**
+> **실운영 기준 기기, UI 언어 및 개발 PC 검증 환경**
+> - **시스템 언어**: 키오스크, 관리자 웹, 전광판, 사진 공유 페이지, API 오류 메시지 및 Windows Print Agent UI 모두 **한국어(`ko-KR`)** 기준으로 제작되었습니다.
 > - **실운영 기준 기기**: **Windows 11** (인화 PC · 개발 PC) + **Android — Samsung Galaxy Tab S6 Lite** (촬영 태블릿)
 > - **검증된 개발/빌드 환경 버전**: `Windows 11 Pro (10.0.26200)` · `Node.js v24.15.0` · `npm 11.12.1` · `Python 3.13.9` · `.NET SDK 8.0.425`
 
