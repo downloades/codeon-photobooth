@@ -1,8 +1,60 @@
-# 코드온 포토부스 최종 QA 검수 보고서 (QA-01 ~ QA-18 & 7.1 ~ 7.3)
+# CODEON PHOTOBOOTH Final QA Report (QA-01 ~ QA-18 & 7.1 ~ 7.3)
+
+> **[🇺🇸 English](#-english)** | **[🇰🇷 한국어](#-한국어)**
+
+---
+
+## 🇺🇸 English
+
+Date: `2026-12-13`
+
+### 1. QA-01 ~ QA-18 & Additional Safety Verification Matrix
+
+| QA ID | Root Cause / Previous Issue | Fix Summary | Modified Files | Test Method & Result | Final Status | Remaining Checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| **QA-01** | Claim button/qty enabled even when `confirmed=0` via `max(confirmed, requested)` | Use authoritative `deliverable_copies = max(0, confirmed - delivered)` on server & UI; lock when 0 | `admin_ops.py`, `tickets.py`, `AdminTypes.ts`, `ClaimAndRecordsTab.tsx` | `test_qa01_qa16_claim_guard_and_concurrent_claims` (0-copy 409, partial, concurrent 200/409) | **PASS** | None |
+| **QA-02** | `Confirm Print` shown on `queued` jobs; used `window.prompt` | Allow auto-confirm only on `needs_check`/`printing`/`failed`/mock; manual confirm requires reason modal | `print_agent.py`, `PrintQueueTab.tsx` | `test_qa01_qa18_safety.py` (queued 409, manual reason required & 200) | **PASS** | Physical CP1500 print check |
+| **QA-03** | Display showed normal ETA & Dashboard showed auto-processing when printer/agent offline | Added shared `get_equipment_readiness()`; hide ETA & show delay notice when not ready | `print_readiness.py`, `admin_ops.py`, `kiosk.py`, `DisplayBoardPage.tsx`, `DashboardTab.tsx` | `test_qa03_qa13_qa15_display_eta_and_auto_pause` | **PASS** | Physical Agent/printer recovery |
+| **QA-04** | Home button blocked by `if (sessionToken)` before auth | Call `resetToWelcome()` immediately when `!sessionToken` + clean inputs/camera/`popstate` | `KioskPage.tsx` | Code review & Vite build | **PARTIAL** | Chrome & S6 Lite touch check |
+| **QA-05** | `__SYSTEM_TEST_PRINT__` (0-ticket) batch listed and auto-selected | Exclude `__SYSTEM_TEST_PRINT__` from list/auto-select; accurate ticket counts & void warnings | `tickets.py`, `TicketsTab.tsx` | `test_qa05_qa11_pdf_11_tickets_and_batches` (11 tickets → 3 sheets/6 pages) | **PASS** | None |
+| **QA-06** | Hardcoded 4s/2.5s polling & missing auto-refresh on some tabs | Queue/Display 1s, Dashboard 1.5s, Agent 1s/5s; preserve inputs & filters | `settings_service.py`, `DashboardTab.tsx`, `PrintQueueTab.tsx`, `TicketsTab.tsx`, `InventoryTab.tsx`, `ClaimAndRecordsTab.tsx` | Code audit & load test (1,100 polls, 0 errors) | **PASS** | Long browser scroll stability |
+| **QA-07** | Confusing test badge + queue number (`TESTTEST`) | Separated `display_queue_no="테스트인화"` and clarified `Test Only` badge | `print_agent.py`, `TicketsTab.tsx` | `test_qa05_qa11_pdf_11_tickets_and_batches` | **PASS** | None |
+| **QA-08** | Raw English status strings (`queued`, `unclaimed`) & ambiguous `4/6` labels | Korean status mapping, detailed error messages, explicit unit labels | `kiosk.py`, `TicketsTab.tsx`, `PrintQueueTab.tsx`, `DashboardTab.tsx` | `test_photobooth_e2e.py`, `test_qa01_qa18_safety.py` | **PASS** | None |
+| **QA-09** | Lack of 4-photo sample preview & slot editor after frame upload | Added `GET /api/admin/frames/{id}/preview-sample`, preview & X/Y/W/H editor | `frames.py`, `SystemOpsTab.tsx` | Vite build & API implemented | **PARTIAL** | Browser PNG upload & slot edit check |
+| **QA-10** | Small Home touch target & low contrast on Display ticket notice | Enlarged touch target to `min-h-[44px] min-w-[44px]`, boosted Display notice contrast | `KioskPage.tsx`, `DisplayBoardPage.tsx` | Vite build passed | **HARDWARE REQUIRED** | S6 Lite & Display legibility |
+| **QA-11** | No pen-writing box for `Public Queue No` on ticket back | Added `공개 대기번호` writing box on 4/6/10-up duplex PDF without overlap | `pdf_service.py` | `test_qa05_qa11_pdf_11_tickets_and_batches` | **HARDWARE REQUIRED** | A4 100% print & 10-up pen test |
+| **QA-12** | No UI/API to inspect or terminate abandoned capture sessions | Auto-release reservation on expire; added admin abandoned-session list & force-end | `kiosk.py`, `admin_ops.py`, `SystemOpsTab.tsx` | `test_qa12_7_1_session_ownership_and_expiration` | **PASS** | None |
+| **QA-13** | No auto-pause policy on printer failure | Added `auto_pause_on_printer_error` setting (separate from manual `closed`) | `settings_service.py`, `kiosk.py`, `SystemOpsTab.tsx` | `test_qa03_qa13_qa15_display_eta_and_auto_pause` | **PASS** | Physical USB disconnect test |
+| **QA-14** | No `Current` vs `Next` distinction or photo thumbnails in queue | Added `Current`/`Next` badges and order photo thumbnails | `PrintQueueTab.tsx`, `print_agent.py` | Vite build & API verified | **HARDWARE REQUIRED** | CP1500 continuous print order check |
+| **QA-15** | Need unified pending-sheets warning threshold & formula | Added `pending_sheets_warning_threshold` and excluded confirmed copies | `print_agent.py`, `admin_ops.py`, `PrintQueueTab.tsx`, `DashboardTab.tsx` | `test_qa03_qa13_qa15_display_eta_and_auto_pause` | **PASS** | Verify 41s/sheet CP1500 timing |
+| **QA-16** | Search box not cleared/refocused after claim completion | Clear previous photo/PII/query and refocus search input on claim | `ClaimAndRecordsTab.tsx` | `test_qa01_qa16_claim_guard_and_concurrent_claims` | **PASS** | None |
+| **QA-17** | Excel export timestamp timezone consistency | Keep UTC on server, render `Asia/Seoul` in UI, export KST in Excel | `admin_ops.py`, `DashboardTab.tsx`, `PrintQueueTab.tsx`, `DisplayBoardPage.tsx` | `test_photobooth_e2e.py` | **PASS** | None |
+| **QA-18** | Pre-event cleanup of pending test jobs | Added `/api/admin/test-summary` and `/api/admin/test-cleanup` | `admin_ops.py`, `SystemOpsTab.tsx` | `test_qa18_pre_event_test_cleanup` | **PASS** | None |
+| **7.1** | Risk of another device hijacking active capture session by code | Added `kiosk_owner` HttpOnly cookie + `CaptureSession.device_label` hash check | `kiosk.py` | `test_qa12_7_1_session_ownership_and_expiration` (409 on other device) | **PASS** | 2-profile Chrome browser check |
+| **7.2** | Prevent duplicate Print Agent instances & duplicate printing | Single-instance Mutex (`Program.cs`), `ProcessedUnitStore` (`processed_units.json`), server `immediate_tx` lock, `needs_check` state | `Program.cs`, `AgentConfig.cs`, `MainForm.cs`, `AgentLogger.cs`, `print_agent.py` | `test_7_2_multi_agent_exclusive_job_lock` PASSED + `dotnet publish` 2 builds | **PARTIAL** | Dual-launch & mid-print power-off test |
+| **7.3** | Prevent PWA SW update from interrupting active capture | Removed `skipWaiting()` in `sw.js`; trigger `SKIP_WAITING` only on `welcome` | `sw.js`, `KioskPage.tsx` | Vite build passed | **PARTIAL** | Installed Chrome PWA update test |
+
+### 2. Automated & Load Test Summary
+
+- **Backend `pytest -v`**: **11 passed (20.60s)**
+- **Frontend `npm run build`**: `tsc -b && vite build` passed (0 errors)
+- **Windows Print Agent Builds**: `framework-dependent/CodeonPrintAgent.exe` & `self-contained/CodeonPrintAgent.exe`
+- **100-Team / 200-Print Load Test**:
+  - Before fixes: `46.25s`, 0 errors, composite avg `294.0ms`, TX avg `25.8ms`, polling avg `21.0ms`.
+  - After fixes: `90.93s`, **0 team errors**, **0 polling errors (856 polls)**, **0 SQLite lock errors**, composite avg `573.0ms`, TX avg `55.9ms`, polling avg `40.6ms`, storage `18.59 MB`, DB `560.0 KB`.
+
+### 3. Three Final Verification Highlights
+
+1. **Duplicate Execution & Print Prevention (7.2)**: Single-instance `Mutex` in `Program.cs`, atomic `immediate_tx(db)` lock in `print_agent.py`, and `ProcessedUnitStore` (`processed_units.json`) + `needs_check` status in `MainForm.cs`.
+2. **Real-Time Polling Intervals**: Queue `1000ms`, Display `1000ms`, Dashboard `1500ms`, Print Agent poll `1000ms`, Print Agent heartbeat `5000ms`.
+
+---
+
+## 🇰🇷 한국어
 
 작성 일시: 2026-12-13
 
-## 1. QA-01 ~ QA-18 및 추가 안전성 검증 결과표
+### 1. QA-01 ~ QA-18 및 추가 안전성 검증 결과표
 
 | QA ID | 기존 문제 및 원인 | 수정 내용 | 변경 파일 | 테스트 방법 및 결과 | 기존 기능 재사용 | 최종 상태 | 남은 확인 사항 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -28,9 +80,7 @@
 | **7.2** | Windows Print Agent 중복 실행 및 중복 인화 방지 | 단일 인스턴스 Mutex(`Program.cs`), `--minimized` 자동실행 충돌 차단, `ProcessedUnitStore`(`processed_units.json`) 로컬 중복 차단, 서버 `immediate_tx` 다중 PC 잠금, `needs_check` 전환 | `Program.cs`, `AgentConfig.cs`, `MainForm.cs`, `AgentLogger.cs`, `print_agent.py` | `test_7_2_multi_agent_exclusive_job_lock` PASSED (2대 PC 동시 폴링 시 1대만 할당) + `dotnet publish` 2종 빌드 성공 | 기존 `ProcessedUnitStore` 및 `immediate_tx` 유지 | **PARTIAL** | 동일 Windows PC 실물 이중 실행 및 CP1500 강제종료·재부팅 테스트 |
 | **7.3** | 활성 촬영 중 PWA SW 업데이트로 세션 중단 방지 | `sw.js` `skipWaiting()` 제거, `welcome` 복귀 시에만 `SKIP_WAITING` 메시지 전송, `/api/`·사진 무캐시 | `sw.js`, `KioskPage.tsx` | Vite 빌드 완료 | 기존 `sw.js` 캐시 차단 정책 유지 | **PARTIAL** | Chrome 설치형 PWA 업데이트 전환 테스트 |
 
----
-
-## 2. 자동화 테스트 및 부하 테스트 요약
+### 2. 자동화 테스트 및 부하 테스트 요약
 
 - **Backend `pytest -v`**: **11 passed (20.60s)** (`test_integrity_and_failures.py` 4건 + `test_photobooth_e2e.py` 1건 + `test_qa01_qa18_safety.py` 6건, `test_7_2_multi_agent_exclusive_job_lock` 포함)
 - **Frontend `npm run build`**: `tsc -b && vite build` 통과 (`dist/assets/index-B6CH74Kr.js`, 0 errors)
@@ -41,7 +91,7 @@
   - 수정 전 (단독 실행): 총 `46.25s`, 오류 `0건`, 합성 평균 `294.0ms` (P95 `366.8ms`), 주문 TX 평균 `25.8ms`, 폴링(552회) 평균 `21.0ms`, 저장소 `18.59 MB`, DB `556.0 KB`
   - 수정 후 (단독 실행, 백그라운드 경합 없음): 총 `90.93s`, **팀 오류 `0건`**, **폴링 오류(856회) `0건`**, **SQLite 잠금 오류 `0건`**, 합성 평균 `573.0ms` (P95 `1077.9ms`, 최대 `1428.6ms`), 주문 TX 평균 `55.9ms` (P95 `115.0ms`), 폴링 평균 `40.6ms` (P95 `104.8ms`), 프로세스 CPU 시간 `51.02s` (단일 코어 기준 평균 `54.3%`), 저장소 `18.59 MB`, DB `560.0 KB`
 
-## 3. 세 가지 최종 확인 사항 요약
+### 3. 세 가지 최종 확인 사항 요약
 
 1. **Windows Print Agent 중복 실행 및 중복 인화 방지 (7.2)**:
    - 동일 PC 중복 실행·자동실행/수동실행 충돌 방지: `Program.cs` 8~13행 `Mutex(true, "CodeonPhotoboothPrintAgentSingleton", out bool createdNew)`로 2번째 실행 시 즉시 차단.
