@@ -71,9 +71,47 @@
    - 운영자가 `/admin`에서 대기번호·수령인을 확인해 인화지를 전달하고 **수령 완료** 처리합니다(중복 수령 차단).
    - 방문객은 티켓 뒷면이나 전광판에 안내된 `/share` 페이지에서 본인 코드로 완성본 사진 파일을 저장할 수 있습니다.
 
+### 3) 주요 화면 미리보기 (로컬 실구동 캡처)
+
+| 키오스크 메인 (`/`) | 사진 다운로드 (`/share`) |
+| :---: | :---: |
+| ![키오스크 메인](docs/images/kiosk.png) | ![사진 다운로드](docs/images/share.png) |
+
+| 실시간 전광판 인증 (`/display`) | 관리자 로그인 (`/admin`) |
+| :---: | :---: |
+| ![전광판 인증](docs/images/display.png) | ![관리자 로그인](docs/images/admin-login.png) |
+
 ---
 
-## 3. 도메인·URL·포트 지정 위치 (이전/재사용 시 필수 확인)
+## 3. 부스 프레임 제작 규정 및 자동 인식 가이드
+
+### 1) 프레임 이미지 규격 및 레이어 구조
+- **권장 해상도**: **`1200 × 1800 px`** PNG (300DPI, 4×6 인치 Postcard 비율 — 다른 크기를 올려도 업로드·합성 시 `1200×1800`으로 자동 리사이즈됨)
+- **레이어 합성 순서 (아래 → 위)**:
+  1. **배경 PNG (필수)**: 사진 4장 **뒤(맨 아래)**에 깔리는 바탕 이미지 (테두리, 배경색, 패턴 등)
+  2. **4컷 사진 슬롯 (`slots`, `X / Y / W / H`)**: 배경 위에 1~4컷 사진이 배치될 4개의 사각형 영역
+  3. **오버레이 PNG (선택)**: 사진 4장 **위(맨 앞)**에 겹쳐지는 투명 PNG (로고, 날짜, 스티커, 테두리 장식 등)
+
+### 2) 자동 슬롯 인식(`영역 자동 맞추기`) 및 미리보기 확인 방법
+관리자 페이지(`/admin` → **시스템 · 운영 → 프레임 관리**)에서는 사진 4컷이 들어갈 좌표를 일일이 계산하지 않아도 되도록 자동 인식 기능을 제공합니다.
+
+1. **자동 인식 조건 (2가지 방식 모두 지원)**:
+   - **투명 구멍 방식**: 배경 PNG 또는 오버레이 PNG에서 4개의 사진 자리를 투명하게 뚫어 둔 경우
+   - **단색 채우기 방식**: 무늬·패턴이 있는 배경 위에 사진이 들어갈 4개의 사각형을 단색(예: 회색 등)으로 칠해 둔 경우
+2. **등록 및 자동 맞추기 절차**:
+   - **새 프레임 추가**에서 배경 PNG(및 선택적으로 오버레이 PNG)를 등록하면 자동으로 4컷 영역을 탐지합니다.
+   - 기존 프레임을 수정할 때는 편집 창에서 **`영역 자동 맞추기`** 버튼을 누르면 백엔드(`_detect_four_slots`)가 4개 슬롯의 `X / Y / W / H`를 자동으로 채워줍니다.
+3. **상단 미리보기로 배치 확인**:
+   - **`저장 및 미리보기`** 버튼을 누른 뒤 **페이지 맨 위로 스크롤**하면, 상단 프레임 목록 카드의 썸네일/미리보기에서 **1~4컷 사진이 프레임 안에 실제로 어떻게 들어가는지** 바로 확인할 수 있습니다.
+   - 미세 조정이 필요하면 편집 창의 1~4컷 `X / Y / W / H` 값을 직접 수정한 뒤 다시 **`저장 및 미리보기`**를 눌러 확인합니다.
+
+| 기본 심플 프레임 | 학교 동아리 프레임 | 크리스마스 프레임 |
+| :---: | :---: | :---: |
+| ![심플 프레임](backend/data/storage/frames/simple_thumb.png) | ![코드온 학교 프레임](backend/data/storage/frames/codeon-school_thumb.png) | ![크리스마스 프레임](backend/data/storage/frames/christmas_thumb.png) |
+
+---
+
+## 4. 도메인·URL·포트 지정 위치 (이전/재사용 시 필수 확인)
 
 현재 코드와 배포 설정에는 운영 도메인 **`photo.cdoeroom.cloud`** 및 백엔드 포트 **`8010`**이 아래와 같이 지정되어 있습니다.  
 다른 도메인이나 서버 경로로 이전할 경우 아래 파일들을 함께 수정해야 합니다.
@@ -93,7 +131,7 @@
 
 ---
 
-## 4. 기술 스택 및 주요 구성 요소
+## 5. 기술 스택 및 주요 구성 요소
 
 ### 1) Frontend (`frontend/`)
 - **스택**: React 18, TypeScript, Vite 6, Tailwind CSS v4, React Router v7, `jsqr`, `lucide-react`
@@ -134,7 +172,7 @@
 
 ---
 
-## 5. 디렉토리 구조
+## 6. 디렉토리 구조
 
 ```text
 codeon-photobooth/
@@ -176,7 +214,7 @@ codeon-photobooth/
 
 ---
 
-## 6. 로컬 개발 환경 실행 및 테스트
+## 7. 로컬 개발 환경 실행 및 테스트
 
 ### 1) Backend (FastAPI + SQLite WAL)
 ```bash
@@ -244,7 +282,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ---
 
-## 7. 프로덕션 배포 (Ubuntu + Nginx + systemd)
+## 8. 프로덕션 배포 (Ubuntu + Nginx + systemd)
 
 - **서버 요구사항**: Ubuntu, Python 3.11+, Node.js 20+, Nginx, Certbot, `fonts-nanum`, `sqlite3`
 - **배포 전 확인 사항**:
@@ -262,7 +300,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ---
 
-## 8. 상세 문서 목록 (`docs/`)
+## 9. 상세 문서 목록 (`docs/`)
 
 - [`docs/OPERATION_MANUAL.md`](docs/OPERATION_MANUAL.md): 현장 운영 매뉴얼 (태블릿·전광판·프린터 세팅, 티켓 PDF 인쇄, 백업/개인정보 파기)
 - [`docs/UBUNTU_DEPLOY_GUIDE.md`](docs/UBUNTU_DEPLOY_GUIDE.md): Ubuntu + Nginx + Certbot + systemd 배포 상세 가이드
