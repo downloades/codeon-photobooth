@@ -1,34 +1,50 @@
-# 코드온 포토부스 (CODEON PHOTOBOOTH)
+# 📸 코드온 포토부스 (CODEON PHOTOBOOTH)
+
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20Vite%206-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![DotNet](https://img.shields.io/badge/Print%20Agent-.NET%208%20WinForms-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![SQLite](https://img.shields.io/badge/Database-SQLite%20WAL-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Nginx](https://img.shields.io/badge/Proxy-Nginx%20%2B%20systemd-009639?style=flat-square&logo=nginx&logoColor=white)
 
 치동고등학교 코딩 동아리 **코드온(CODEON)** 2026년 동아리 발표회(2026.12.24) 실운영을 위해 제작된 풀스택 포토부스 시스템입니다.  
-티켓 발급(QR/코드) → 태블릿 키오스크 4컷 촬영 → 1200×1800 이미지 합성 → Windows 인쇄 에이전트 무음 출력 → 전광판 실시간 안내 → 사진 다운로드(`/share`) → 관리자 수령·재고·백업 관리까지 하나의 흐름으로 동작합니다.
+티켓 발급(QR/코드) → 태블릿 키오스크 4컷 촬영 → 1200×1800 이미지 합성 → Windows 인쇄 에이전트 무음 출력 → 전광판 실시간 안내 → 사진 다운로드(`/share`) → 관리자 수령·재고·백업 관리까지 하나의 파이프라인으로 동작합니다.
 
 ---
 
 ## 1. 전체 시스템 아키텍처
 
-```text
-[사용자 태블릿 / 브라우저]
-  ├─ /          (키오스크 PWA: QR 스캔, 4컷 촬영, 프레임·매수 선택)
-  ├─ /share     (완성본 사진 다운로드)
-  ├─ /display   (실시간 인화 현황 전광판, X-Display-Token 인증)
-  └─ /admin/*   (관리자 웹: 티켓/PDF/대기열/수령/재고/통계/DB백업)
-        │
-        ▼ HTTPS (443, photo.cdoeroom.cloud)
-[Nginx Reverse Proxy]
-  ├─ 정적 파일 서빙: /home/ubuntu/codeon-photobooth/frontend/dist
-  └─ /api/* 프록시 → http://127.0.0.1:8010
-        │
-        ▼
-[FastAPI Backend + SQLite (WAL)]  (systemd: codeon-photobooth.service, --workers 1)
-  ├─ 이미지 합성 (Pillow, 1200×1800)
-  ├─ 양면 티켓 PDF 생성 (ReportLab, 4/6/10매 + X/Y 보정)
-  └─ 파일 저장소 (data/storage, data/backups, data/logs)
-        ▲
-        │ HTTPS Polling (/api/print-agent/*, 에이전트 토큰 인증)
-[Windows Print Agent (CodeonPrintAgent.exe)]
-  └─ .NET 8 WinForms 트레이 앱 → Windows Print Spooler → Canon SELPHY CP1500 (Postcard 무음 인쇄)
+```mermaid
+flowchart LR
+    subgraph Client["현장 클라이언트 (HTTPS / PWA)"]
+        K["/ 키오스크<br/>QR스캔·4컷촬영"]
+        S["/share<br/>완성본 다운로드"]
+        D["/display<br/>실시간 전광판"]
+        A["/admin/*<br/>관리자 콘솔"]
+    end
+
+    subgraph Server["Ubuntu 서버 (photo.cdoeroom.cloud)"]
+        N["Nginx Reverse Proxy<br/>443 SSL · 정적파일(dist)"]
+        F["FastAPI Backend (:8010)<br/>--workers 1 · Pillow · ReportLab"]
+        DB[("SQLite (WAL)<br/>+ data/storage")]
+    end
+
+    subgraph PrintPC["인화 전용 Windows PC"]
+        PA["CodeonPrintAgent.exe<br/>.NET 8 WinForms Tray"]
+        PR["Canon SELPHY CP1500<br/>USB · Postcard 무음인쇄"]
+    end
+
+    Client -->|HTTPS 443| N
+    N -->|/api/* 프록시| F
+    F <--> DB
+    PA -->|HTTPS Polling<br/>/api/print-agent/*| N
+    PA -->|Windows Print Spooler| PR
 ```
+
+> [!IMPORTANT]
+> **설계상 핵심 제약 2가지 (코드 수정 시 반드시 유지)**
+> 1. **백엔드 단일 워커 (`--workers 1`)**: SQLite WAL 동시 쓰기 경합 방지 및 인메모리 상태(`reset_lock.py`, `print_readiness.py`) 일관성 유지를 위해 `uvicorn`은 반드시 단일 워커로 실행합니다.
+> 2. **인화 에이전트 아웃바운드 폴링**: `CodeonPrintAgent.exe`가 서버를 향해 `/api/print-agent/*`를 주기적으로 폴링하므로, 학교/행사장 내부망 PC에서도 **포트포워딩이나 방화벽 인바운드 개방 없이** 바로 인쇄할 수 있습니다.
 
 ---
 
@@ -38,15 +54,17 @@
 
 #### 방법 A. 클라우드 서버 + 현장 기기 분산 연결 (실운영 표준)
 - **구성**: Ubuntu 클라우드 서버(`https://photo.cdoeroom.cloud`)에 웹과 백엔드를 띄워두고, 현장의 모든 기기가 각자 인터넷(학교 Wi-Fi 또는 핫스팟)으로 접속합니다.
-  - **촬영 태블릿**: 브라우저/PWA로 `https://photo.cdoeroom.cloud` 접속 (HTTPS 환경이므로 카메라 권한 정상 동작)
+  - **촬영 태블릿**: 브라우저/PWA로 `https://photo.cdoeroom.cloud` 접속
   - **전광판 모니터/노트북**: `https://photo.cdoeroom.cloud/display` 접속 후 `DISPLAY_DEVICE_TOKEN` 입력
   - **운영자 PC/태블릿**: `https://photo.cdoeroom.cloud/admin` 접속
   - **인화 전용 Windows PC**: **Canon SELPHY CP1500**을 USB로 연결하고 `CodeonPrintAgent.exe` 실행 (서버 주소 `https://photo.cdoeroom.cloud`)
-- **핵심 장점**: 인화 에이전트가 서버를 향해 **아웃바운드 HTTPS 폴링(`/api/print-agent/*`)**을 수행하므로, 학교/행사장 내부망에 있어도 별도의 포트포워딩이나 방화벽 개방 없이 바로 인쇄가 됩니다.
 
 #### 방법 B. 로컬 PC 단독 연결 (개발·사전 테스트·오프라인 비상용)
-- **구성**: Windows 노트북 1대에서 루트의 `run.bat`을 실행해 백엔드(`:8000`)와 프론트엔드(`:5173`)를 동시에 띄우고, 같은 PC에서 `CodeonPrintAgent.exe`(서버 주소 `http://localhost:8000`)를 실행합니다.
-- **카메라 보안 주의**: 브라우저는 보안 정책상 **`https://` 또는 `http://localhost`**에서만 웹캠/태블릿 카메라(`getUserMedia`)를 허용합니다. 따라서 다른 태블릿에서 로컬 PC의 사설 IP(`http://192.168.x.x:5173`)로 접속하면 카메라가 차단되므로, 외부 태블릿을 연결하려면 반드시 HTTPS(Nginx/터널 등)를 거쳐야 합니다.
+- **구성**: Windows 노트북 1대에서 루트의 [`run.bat`](run.bat)을 실행해 백엔드(`:8000`)와 프론트엔드(`:5173`)를 동시에 띄우고, 같은 PC에서 `CodeonPrintAgent.exe`(서버 주소 `http://localhost:8000`)를 실행합니다.
+
+> [!WARNING]
+> **사설 IP(`http://192.168.x.x:5173`) 접속 시 카메라 차단 주의**  
+> 브라우저는 보안 정책상 **`https://` 또는 `http://localhost`**에서만 카메라(`getUserMedia`)를 허용합니다. 로컬 PC에 외부 태블릿을 붙이려면 반드시 HTTPS(Nginx/터널 등)를 거쳐야 합니다.
 
 #### 방법 C. 인화 PC 교체 / 다중 운영 비상 연결
 - 현장 인화 노트북이나 USB 드라이버에 문제가 생길 경우, 미리 드라이버가 잡힌 다른 Windows PC에서 `print-agent-dist.zip`을 풀어 실행한 뒤 `/admin` → **인화 관리**에서 새 에이전트 토큰을 발급받아 입력하면 대기열에 쌓여 있던 작업을 그대로 이어서 인쇄할 수 있습니다.
@@ -56,14 +74,14 @@
 ### 2) 실제 현장 운영 흐름 (End-to-End 구조)
 
 1. **사전 준비 (행사 시작 전)**
-   - `/admin` → **프레임 관리**에서 1200×1800 PNG 프레임(배경/오버레이)을 등록합니다.
+   - `/admin` → **프레임 관리**에서 `1200×1800` PNG 프레임(배경/오버레이)을 등록합니다.
    - **재고 관리**에서 보유 중인 인화지 수량을 입력합니다.
    - **티켓 관리**에서 참가 인원만큼 티켓을 일괄 발급하고 **A4 양면 티켓 PDF**(4/6/10매)로 출력·재단합니다. (`정렬 테스트 PDF`로 앞뒷면 X/Y mm 오차 보정)
    - 인화 PC에 `CodeonPrintAgent.exe`를 연결해 온라인 상태를 확인하고, 전광판 모니터에 `/display`를 띄워둡니다.
 2. **부스 촬영 (태블릿 `/`)**
    - 방문객이 티켓 앞면의 QR 코드를 스캔하거나 촬영 코드를 입력합니다.
    - 대표 수령인 정보와 개인정보 동의를 입력하고 프레임을 고른 뒤 4컷을 촬영합니다(최대 1회 재촬영 가능).
-   - 인화 매수를 선택해 확정하면 백엔드(Pillow)가 1200×1800 합성 이미지를 생성하고, 인화지 재고를 예약·차감한 뒤 인화 대기열에 작업을 넣습니다.
+   - 인화 매수를 선택해 확정하면 백엔드(`image_service.py`)가 `1200×1800` 합성 이미지를 생성하고, 인화지 재고를 예약·차감한 뒤 인화 대기열에 작업을 넣습니다.
 3. **무음 자동 인화 & 전광판 안내**
    - `CodeonPrintAgent.exe`가 `/api/print-agent/*`를 주기적으로 폴링하여 대기 중인 합성 이미지와 매수만 받아옵니다(개인정보는 에이전트로 전송되지 않음).
    - Windows Print Spooler를 통해 확인 창 없이(`StandardPrintController`) Canon SELPHY CP1500으로 인쇄하고, 결과를 서버에 보고하면 `/display` 전광판 대기번호 상태가 실시간으로 갱신됩니다.
@@ -95,15 +113,12 @@
 ### 2) 자동 슬롯 인식(`영역 자동 맞추기`) 및 미리보기 확인 방법
 관리자 페이지(`/admin` → **시스템 · 운영 → 프레임 관리**)에서는 사진 4컷이 들어갈 좌표를 일일이 계산하지 않아도 되도록 자동 인식 기능을 제공합니다.
 
-1. **자동 인식 조건 (2가지 방식 모두 지원)**:
-   - **투명 구멍 방식**: 배경 PNG 또는 오버레이 PNG에서 4개의 사진 자리를 투명하게 뚫어 둔 경우
-   - **단색 채우기 방식**: 무늬·패턴이 있는 배경 위에 사진이 들어갈 4개의 사각형을 단색(예: 회색 등)으로 칠해 둔 경우
-2. **등록 및 자동 맞추기 절차**:
-   - **새 프레임 추가**에서 배경 PNG(및 선택적으로 오버레이 PNG)를 등록하면 자동으로 4컷 영역을 탐지합니다.
-   - 기존 프레임을 수정할 때는 편집 창에서 **`영역 자동 맞추기`** 버튼을 누르면 백엔드(`_detect_four_slots`)가 4개 슬롯의 `X / Y / W / H`를 자동으로 채워줍니다.
-3. **상단 미리보기로 배치 확인**:
-   - **`저장 및 미리보기`** 버튼을 누른 뒤 **페이지 맨 위로 스크롤**하면, 상단 프레임 목록 카드의 썸네일/미리보기에서 **1~4컷 사진이 프레임 안에 실제로 어떻게 들어가는지** 바로 확인할 수 있습니다.
-   - 미세 조정이 필요하면 편집 창의 1~4컷 `X / Y / W / H` 값을 직접 수정한 뒤 다시 **`저장 및 미리보기`**를 눌러 확인합니다.
+> [!TIP]
+> **프레임 자동 인식 & 상단 미리보기 팁**
+> - **지원하는 2가지 이미지 제작 방식**:
+>   1. **투명 구멍 방식**: 배경 PNG 또는 오버레이 PNG에서 4개의 사진 자리를 투명하게 뚫어 둔 경우
+>   2. **단색 채우기 방식**: 무늬·패턴이 있는 배경 위에 사진이 들어갈 4개의 사각형을 단색(예: 회색 등)으로 칠해 둔 경우
+> - **사용 순서**: 새 프레임 등록 또는 편집 창에서 **`영역 자동 맞추기`** 클릭 → **`저장 및 미리보기`** 클릭 → **페이지 맨 위로 스크롤**하면 상단 프레임 카드 썸네일에서 **1~4컷 사진이 실제로 프레임 안에 어떻게 들어가는지** 바로 확인할 수 있습니다. (오차가 있으면 `X / Y / W / H` 수동 미세 조정)
 
 | 기본 심플 프레임 | 학교 동아리 프레임 | 크리스마스 프레임 |
 | :---: | :---: | :---: |
@@ -111,10 +126,26 @@
 
 ---
 
-## 4. 도메인·URL·포트 지정 위치 (이전/재사용 시 필수 확인)
+## 4. 유지보수 치트시트 (어디를 고치면 뭐가 바뀌는가?)
 
-현재 코드와 배포 설정에는 운영 도메인 **`photo.cdoeroom.cloud`** 및 백엔드 포트 **`8010`**이 아래와 같이 지정되어 있습니다.  
-다른 도메인이나 서버 경로로 이전할 경우 아래 파일들을 함께 수정해야 합니다.
+기존 코드를 수정하거나 내년 행사에 맞게 커스터마이징할 때 바로 찾아갈 수 있는 핵심 파일 맵입니다.
+
+| 수정하고 싶은 기능 | 수정할 파일 (핵심 위치) | 비고 |
+| --- | --- | --- |
+| **촬영 컷수 / 카운트다운 / 재촬영 제한** | [`frontend/src/pages/KioskPage.tsx`](frontend/src/pages/KioskPage.tsx), [`backend/app/api/kiosk.py`](backend/app/api/kiosk.py) | 현재 6컷 촬영 중 4컷 선택, 재촬영 최대 1회 |
+| **1200×1800 이미지 합성 / 필터 / 리사이즈** | [`backend/app/services/image_service.py`](backend/app/services/image_service.py) | Pillow 기반 `bg → 4컷 슬롯 → overlay` 합성 |
+| **프레임 자동 슬롯 인식 알고리즘** | [`backend/app/api/frames.py`](backend/app/api/frames.py) (`_detect_four_slots`) | 투명 영역 / 단색 placeholder 탐색 로직 |
+| **A4 양면 티켓 PDF 레이아웃 / 문구** | [`backend/app/services/pdf_service.py`](backend/app/services/pdf_service.py) | 4/6/10매 배치, QR, 뒷면 `/share` 안내 문구 |
+| **재고 예약·차감·초과 차단 규칙** | [`backend/app/services/inventory_service.py`](backend/app/services/inventory_service.py) | 인화 요청 시 예약, 완료 시 차감 |
+| **관리자 권한 / 재인증 TTL / 쿠키 보안** | [`backend/app/core/deps.py`](backend/app/core/deps.py), [`backend/app/api/auth.py`](backend/app/api/auth.py) | `super_admin` / `operator`, `DEFAULT_REAUTH_TTL_SECONDS=60` |
+| **Print Agent 폴링 / 무음 인쇄 / 용지** | [`print-agent/CodeonPrintAgent/ApiClient.cs`](print-agent/CodeonPrintAgent/ApiClient.cs), [`PrinterService.cs`](print-agent/CodeonPrintAgent/PrinterService.cs) | `StandardPrintController`, `Postcard` 용지 설정 |
+
+---
+
+## 5. 도메인·URL·포트 지정 위치 (이전/재사용 시 필수 확인)
+
+> [!NOTE]
+> 현재 코드와 배포 설정에는 운영 도메인 **`photo.cdoeroom.cloud`** 및 백엔드 포트 **`8010`**이 아래 파일들에 지정되어 있습니다. 다른 도메인이나 서버 경로로 이전할 경우 아래 목록을 일괄 수정하세요.
 
 | 구분 | 파일 경로 | 지정된 값 / 용도 |
 | --- | --- | --- |
@@ -131,13 +162,13 @@
 
 ---
 
-## 5. 기술 스택 및 주요 구성 요소
+## 6. 기술 스택 및 주요 구성 요소
 
 ### 1) Frontend (`frontend/`)
 - **스택**: React 18, TypeScript, Vite 6, Tailwind CSS v4, React Router v7, `jsqr`, `lucide-react`
 - **PWA**: `public/sw.js`, `public/manifest.webmanifest` (Nginx에서 `sw.js`, `index.html`은 `no-store` 캐시 비활성화)
 - **라우트 구성** ([`frontend/src/main.tsx`](frontend/src/main.tsx)):
-  - `/` (`KioskPage.tsx`): Samsung Galaxy Tab S6 Lite 가로·세로 반응형 키오스크, QR 스캔(`jsQR`) 및 촬영 코드 정규화 입력, 대표 수령인 정보·개인정보 동의, 프레임 선택, 4컷 촬영(최대 1회 재촬영), 인화 매수 선택
+  - `/` (`KioskPage.tsx`): Samsung Galaxy Tab S6 Lite 가로·세로 반응형 키오스크, QR 스캔(`jsQR`) 및 촬영 코드 정규화 입력, 대표 수령인 정보·개인정보 동의, 프레임 선택, 촬영/재촬영, 인화 매수 선택
   - `/share` (`SharePage.tsx`): 촬영 완료된 4컷 합성본 사진 조회 및 다운로드
   - `/display` (`DisplayBoardPage.tsx`): 운영 기기 토큰(`X-Display-Token`) 인증 기반 실시간 인화 현황 전광판 (개인정보 없이 공개 대기번호만 표시)
   - `/admin/*` (`AdminPage.tsx` + `components/admin/*`):
@@ -155,7 +186,7 @@
   - `auth.py`: 관리자 로그인/로그아웃, HttpOnly 쿠키 + CSRF 보호, 비밀번호 재인증
   - `kiosk.py`: 티켓 검증, 촬영 세션(`X-Capture-Session`), 4컷 업로드/재촬영/합성, 인화 요청
   - `tickets.py`: 티켓 일괄 생성, 양면 PDF 생성, 재발급, 수령 처리, 내보내기
-  - `frames.py`: 1200×1800 PNG 프레임(배경/오버레이/썸네일) 관리
+  - `frames.py`: `1200×1800` PNG 프레임(배경/오버레이/썸네일) 및 자동 슬롯 관리
   - `print_agent.py`: Print Agent 폴링, 인화 작업 할당/완료/실패 보고(개인정보 비노출)
   - `admin_ops.py`: 재고, 통계, 활동/열람 감사 로그, DB 백업, 시스템 초기화(`/api/admin/system/reset`)
   - `share.py`: 완성본 사진 공유/다운로드
@@ -172,7 +203,7 @@
 
 ---
 
-## 6. 디렉토리 구조
+## 7. 디렉토리 구조
 
 ```text
 codeon-photobooth/
@@ -206,7 +237,7 @@ codeon-photobooth/
 │   ├── nginx/              # Nginx 사이트 설정 (photo.cdoeroom.cloud.conf)
 │   ├── scripts/            # deploy.sh, backup_restore.sh
 │   └── systemd/            # codeon-photobooth.service (포트 8010, --workers 1)
-├── docs/                   # 운영 매뉴얼, 배포 가이드, 하드웨어 체크리스트, QA/감사 보고서
+├── docs/                   # 운영 매뉴얼, 배포 가이드, 하드웨어 체크리스트, QA/감사 보고서, images/
 ├── run.bat                 # Windows 로컬 통합 실행 스크립트
 ├── start.sh / stop.sh / restart.sh  # Ubuntu 서버 관리 스크립트
 └── README.md
@@ -214,7 +245,7 @@ codeon-photobooth/
 
 ---
 
-## 7. 로컬 개발 환경 실행 및 테스트
+## 8. 로컬 개발 환경 실행, 빌드 및 배포
 
 ### 1) Backend (FastAPI + SQLite WAL)
 ```bash
@@ -236,23 +267,19 @@ cd frontend
 npm install
 npm run dev
 ```
-- Windows에서는 루트의 `run.bat`을 실행하면 백엔드(`:8000`)와 프론트엔드(`:5173`)를 한 번에 띄울 수 있습니다:
-  - Kiosk: `http://localhost:5173`
-  - Admin: `http://localhost:5173/admin`
-  - Display: `http://localhost:5173/display`
+- Windows에서는 루트의 [`run.bat`](run.bat)을 실행하면 백엔드(`:8000`)와 프론트엔드(`:5173`)를 한 번에 띄울 수 있습니다:
+  - Kiosk: `http://localhost:5173` · Admin: `http://localhost:5173/admin` · Display: `http://localhost:5173/display`
 
 ### 3) 테스트 및 프론트엔드 빌드 검증
 ```bash
 # Backend E2E 통합 테스트
-cd backend
-pytest
+cd backend && pytest
 
 # Frontend 타입 체크 + 프로덕션 빌드
-cd frontend
-npm run build
+cd frontend && npm run build
 ```
 
-### 4) Windows Print Agent 빌드
+### 4) Windows Print Agent 빌드 및 릴리즈 연동
 ```powershell
 cd print-agent/CodeonPrintAgent
 
@@ -262,34 +289,28 @@ dotnet publish -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=tr
 # .NET 미설치 PC에서도 바로 실행되는 단독 실행 파일 (약 146MB)
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ../dist/self-contained
 ```
-> **참고**: `print-agent/dist/`는 `.gitignore`에 포함되어 있으며 `self-contained` 버전은 GitHub 단일 파일 100MB 제한을 넘기 때문에, 실행 파일 백업은 GitHub **Releases**를 사용합니다.
+
+> [!CAUTION]
+> **GitHub 100MB 제한 및 운영 `.env` 주의**
+> - `self-contained/CodeonPrintAgent.exe`(약 146MB)는 GitHub 단일 파일 100MB 제한을 넘기 때문에 일반 `git push`가 아닌 **GitHub Releases(`print-agent-dist.zip`)**로 보관합니다.
+> - 운영 서버의 `/home/ubuntu/codeon-photobooth/backend/.env`는 반드시 `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`, 강력한 `SECRET_KEY`를 사용하고 공개 저장소에 올리지 마세요.
 
 #### 릴리즈(`print-agent-dist.zip`) 압축 해제 후 서버 연동 방법
-직접 빌드하지 않고 GitHub **Releases**에 백업된 `print-agent-dist.zip`을 받아 바로 사용할 때는 아래 순서대로 진행하면 됩니다:
 1. **프린터 드라이버 설치**: 인쇄용 Windows PC에 **Canon SELPHY CP1500**을 USB로 연결하고 공식 Windows 드라이버를 설치합니다.
 2. **ZIP 다운로드 및 압축 해제**: GitHub 저장소 우측 **Releases**에서 `print-agent-dist.zip`을 내려받아 원하는 폴더에 압축을 풉니다.
-   - `.NET 8`이 없는 일반 PC: 압축 푼 폴더 안의 `self-contained\CodeonPrintAgent.exe` 실행 (같은 폴더의 `.dll` 파일들과 함께 두어야 함)
+   - `.NET 8`이 없는 일반 PC: `self-contained\CodeonPrintAgent.exe` 실행 (같은 폴더의 `.dll` 파일들과 함께 유지)
    - `.NET 8`이 이미 설치된 PC: 루트의 `CodeonPrintAgent.exe` 실행
 3. **서버(관리자 웹)에서 에이전트 토큰 발급**:
-   - 관리자 페이지(`https://<도메인>/admin`) 로그인 → **인화 관리** 탭에서 새 Print Agent를 등록하고 발급된 **에이전트 토큰**을 복사합니다.
+   - 관리자 페이지(`https://<도메인>/admin`) 로그인 → **인화 관리** 탭에서 새 Print Agent 등록 후 **에이전트 토큰** 복사
 4. **에이전트 설정 및 연결**:
-   - `CodeonPrintAgent.exe` 실행 후 트레이 아이콘(또는 설정 창)에서 아래 항목을 입력하고 저장합니다:
-     - **서버 주소**: `https://photo.cdoeroom.cloud` (다른 서버로 옮겼다면 해당 `https://<새 도메인>`)
-     - **에이전트 토큰**: 3번에서 복사한 토큰
-     - **프린터**: `Canon SELPHY CP1500`
-     - **용지 크기**: `Postcard` (100×148mm)
-   - 저장 후 상태가 온라인(연결됨)으로 바뀌면 `/admin` 인화 대기열의 작업이 자동으로 무음 인쇄됩니다.
+   - **서버 주소**: `https://photo.cdoeroom.cloud` (또는 변경한 `https://<새 도메인>`)
+   - **에이전트 토큰**: 3번에서 복사한 토큰
+   - **프린터**: `Canon SELPHY CP1500` · **용지 크기**: `Postcard` (100×148mm)
 
----
-
-## 8. 프로덕션 배포 (Ubuntu + Nginx + systemd)
-
+### 5) 프로덕션 배포 (Ubuntu + Nginx + systemd)
 - **서버 요구사항**: Ubuntu, Python 3.11+, Node.js 20+, Nginx, Certbot, `fonts-nanum`, `sqlite3`
-- **배포 전 확인 사항**:
-  - `ss -tulnp`로 `8010` 포트 미사용 확인
-  - `free -h`, `df -h`로 메모리·디스크 여유 확인
-- **최초 배포**: [`deploy/scripts/deploy.sh`](deploy/scripts/deploy.sh) 및 [`docs/UBUNTU_DEPLOY_GUIDE.md`](docs/UBUNTU_DEPLOY_GUIDE.md) 참고
-- **환경변수 파일**: `/home/ubuntu/codeon-photobooth/backend/.env` (`deploy/env/backend.ubuntu.env` 참고, `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`, 강력한 `SECRET_KEY` 필수)
+- **배포 전 확인**: `ss -tulnp`로 `8010` 포트 미사용 확인, `free -h`, `df -h`로 리소스 여유 확인
+- **최초 배포**: [`deploy/scripts/deploy.sh`](deploy/scripts/deploy.sh) 및 [`docs/UBUNTU_DEPLOY_GUIDE.md`](docs/UBUNTU_DEPLOY_GUIDE.md)
 - **코드 수정 후 서버 반영**:
   ```bash
   cd /home/ubuntu/codeon-photobooth
