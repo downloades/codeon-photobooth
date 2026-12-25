@@ -14,6 +14,7 @@
 ## 🇺🇸 English Documentation
 
 A full-stack photobooth system built for the **CODEON** coding club at **Chidong High School** for the 2026 Club Festival (`2026.12.24`).  
+Built and operated by CODEON (Chidong High School) with AI-assisted development (**Google Antigravity**).  
 It handles the complete pipeline: Ticket Issuance (QR/Code) → Tablet Kiosk 4-Cut Capture → `1200×1800` Image Compositing → Silent Windows Print Agent Output → Live Display Board → Photo Download (`/share`) → Admin Claim, Inventory, and Backup Management.
 
 > [!NOTE]
@@ -230,6 +231,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 ## 🇰🇷 한국어 문서 (Korean Documentation)
 
 치동고등학교 코딩 동아리 **코드온(CODEON)** 2026년 동아리 발표회(2026.12.24) 실운영을 위해 제작된 풀스택 포토부스 시스템입니다.  
+치동고등학교 코딩 동아리 코드온(CODEON)에서 기획·실운영하고, AI(**Google Antigravity**) 협업으로 개발했습니다.  
 티켓 발급(QR/코드) → 태블릿 키오스크 4컷 촬영 → 1200×1800 이미지 합성 → Windows 인쇄 에이전트 무음 출력 → 전광판 실시간 안내 → 사진 다운로드(`/share`) → 관리자 수령·재고·백업 관리까지 하나의 파이프라인으로 동작합니다.
 
 > [!NOTE]
