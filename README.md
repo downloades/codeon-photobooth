@@ -185,6 +185,22 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 ```
 > **참고**: `print-agent/dist/`는 `.gitignore`에 포함되어 있으며 `self-contained` 버전은 GitHub 단일 파일 100MB 제한을 넘기 때문에, 실행 파일 백업은 GitHub **Releases**를 사용합니다.
 
+#### 릴리즈(`print-agent-dist.zip`) 압축 해제 후 서버 연동 방법
+직접 빌드하지 않고 GitHub **Releases**에 백업된 `print-agent-dist.zip`을 받아 바로 사용할 때는 아래 순서대로 진행하면 됩니다:
+1. **프린터 드라이버 설치**: 인쇄용 Windows PC에 **Canon SELPHY CP1500**을 USB로 연결하고 공식 Windows 드라이버를 설치합니다.
+2. **ZIP 다운로드 및 압축 해제**: GitHub 저장소 우측 **Releases**에서 `print-agent-dist.zip`을 내려받아 원하는 폴더에 압축을 풉니다.
+   - `.NET 8`이 없는 일반 PC: 압축 푼 폴더 안의 `self-contained\CodeonPrintAgent.exe` 실행 (같은 폴더의 `.dll` 파일들과 함께 두어야 함)
+   - `.NET 8`이 이미 설치된 PC: 루트의 `CodeonPrintAgent.exe` 실행
+3. **서버(관리자 웹)에서 에이전트 토큰 발급**:
+   - 관리자 페이지(`https://<도메인>/admin`) 로그인 → **인화 관리** 탭에서 새 Print Agent를 등록하고 발급된 **에이전트 토큰**을 복사합니다.
+4. **에이전트 설정 및 연결**:
+   - `CodeonPrintAgent.exe` 실행 후 트레이 아이콘(또는 설정 창)에서 아래 항목을 입력하고 저장합니다:
+     - **서버 주소**: `https://photo.cdoeroom.cloud` (다른 서버로 옮겼다면 해당 `https://<새 도메인>`)
+     - **에이전트 토큰**: 3번에서 복사한 토큰
+     - **프린터**: `Canon SELPHY CP1500`
+     - **용지 크기**: `Postcard` (100×148mm)
+   - 저장 후 상태가 온라인(연결됨)으로 바뀌면 `/admin` 인화 대기열의 작업이 자동으로 무음 인쇄됩니다.
+
 ---
 
 ## 6. 프로덕션 배포 (Ubuntu + Nginx + systemd)
