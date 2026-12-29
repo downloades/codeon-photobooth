@@ -40,6 +40,11 @@ export default function ClaimAndRecordsTab({
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [unmaskedPii, setUnmaskedPii] = useState<{ name: string; student_id: string; phone: string } | null>(null);
+  const [editingRec, setEditingRec] = useState(false);
+  const [recFormName, setRecFormName] = useState("");
+  const [recFormSid, setRecFormSid] = useState("");
+  const [recFormPhone, setRecFormPhone] = useState("");
+  const [savingRec, setSavingRec] = useState(false);
   const [claimCopies, setClaimCopies] = useState(1);
   const [noteInput, setNoteInput] = useState("");
   const [contactStatus, setContactStatus] = useState("contacted");
@@ -74,6 +79,7 @@ export default function ClaimAndRecordsTab({
     const d = await apiFetch<TicketDetail>(`/api/admin/tickets/${id}`);
     setDetail(d);
     setUnmaskedPii(null);
+    setEditingRec(false);
     setClaimCopies(d.claim.deliverable_copies > 0 ? d.claim.deliverable_copies : 0);
   }, []);
 
@@ -579,27 +585,111 @@ export default function ClaimAndRecordsTab({
             </div>
 
             {/* Recipient PII (Masked by default!) */}
-            <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm space-y-1">
-                <div className="text-xs font-semibold text-stone-500 flex items-center gap-1">
-                  <Lock className="w-3.5 h-3.5" /> 대표 수령인 정보 {unmaskedPii ? "(원문 열람 중)" : "(마스킹 보호)"}
+            <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm space-y-1">
+                  <div className="text-xs font-semibold text-stone-500 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5" /> 대표 수령인 정보 {unmaskedPii ? "(원문 열람 중)" : "(마스킹 보호)"}
+                  </div>
+                  {unmaskedPii ? (
+                    <div className="font-bold text-stone-900">
+                      {unmaskedPii.name} · {unmaskedPii.student_id} · {unmaskedPii.phone}
+                    </div>
+                  ) : detail.recipient_masked ? (
+                    <div>
+                      {detail.recipient_masked.name} · {detail.recipient_masked.student_id} · {detail.recipient_masked.phone}
+                    </div>
+                  ) : (
+                    <div className="text-stone-400">등록된 수령인 정보 없음</div>
+                  )}
                 </div>
-                {unmaskedPii ? (
-                  <div className="font-bold text-stone-900">
-                    {unmaskedPii.name} · {unmaskedPii.student_id} · {unmaskedPii.phone}
-                  </div>
-                ) : detail.recipient_masked ? (
-                  <div>
-                    {detail.recipient_masked.name} · {detail.recipient_masked.student_id} · {detail.recipient_masked.phone}
-                  </div>
-                ) : (
-                  <div className="text-stone-400">등록된 수령인 정보 없음</div>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {admin.role === "super_admin" && detail.recipient_masked && !detail.recipient_masked.pii_deleted && !unmaskedPii && (
+                    <button onClick={handleViewPii} className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5" /> 개인정보 보기
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecFormName(unmaskedPii?.name || "");
+                      setRecFormSid(unmaskedPii?.student_id || "");
+                      setRecFormPhone(unmaskedPii?.phone || "");
+                      setEditingRec((v) => !v);
+                    }}
+                    className="px-3 py-1.5 border border-stone-300 bg-white hover:bg-stone-100 rounded-lg text-xs font-semibold"
+                  >
+                    {detail.recipient_masked ? "수령인 수정" : "수령인 직접 등록"}
+                  </button>
+                </div>
               </div>
-              {admin.role === "super_admin" && detail.recipient_masked && !detail.recipient_masked.pii_deleted && !unmaskedPii && (
-                <button onClick={handleViewPii} className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5" /> 개인정보 보기
-                </button>
+              {editingRec && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!detail) return;
+                    setSavingRec(true);
+                    try {
+                      await apiFetch(`/api/admin/tickets/${detail.id}/recipient`, {
+                        method: "PUT",
+                        body: JSON.stringify({
+                          name: recFormName.trim(),
+                          student_id: recFormSid.trim(),
+                          phone: recFormPhone.trim(),
+                        }),
+                      });
+                      toast("수령인 정보가 저장되었습니다.", "success");
+                      setEditingRec(false);
+                      await Promise.all([loadDetail(detail.id), searchTickets()]);
+                    } catch (err) {
+                      toast(err instanceof ApiError ? err.detail : "수령인 저장 실패", "error");
+                    } finally {
+                      setSavingRec(false);
+                    }
+                  }}
+                  className="pt-2 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={recFormName}
+                    onChange={(e) => setRecFormName(e.target.value)}
+                    placeholder="이름 (예: 홍길동)"
+                    className="px-2.5 py-1.5 border border-stone-300 rounded bg-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={recFormSid}
+                    onChange={(e) => setRecFormSid(e.target.value)}
+                    placeholder="학번 (예: 10305)"
+                    className="px-2.5 py-1.5 border border-stone-300 rounded bg-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={recFormPhone}
+                    onChange={(e) => setRecFormPhone(e.target.value)}
+                    placeholder="전화번호 (010-0000-0000)"
+                    className="px-2.5 py-1.5 border border-stone-300 rounded bg-white"
+                  />
+                  <div className="flex gap-1.5">
+                    <button
+                      type="submit"
+                      disabled={savingRec}
+                      className="flex-1 py-1.5 bg-stone-900 text-white rounded font-semibold disabled:opacity-50"
+                    >
+                      {savingRec ? "저장 중..." : "저장"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingRec(false)}
+                      className="px-2.5 py-1.5 border border-stone-300 bg-white rounded font-semibold"
+                    >
+                      취소
+                    </button>
+                  </div>
+                </form>
               )}
             </div>
 

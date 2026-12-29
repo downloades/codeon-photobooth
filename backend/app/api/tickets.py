@@ -677,6 +677,64 @@ def get_ticket_pii(
     }
 
 
+class AdminRecipientUpdateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    student_id: str = Field(..., min_length=1, max_length=32)
+    phone: str = Field(..., min_length=4, max_length=32)
+
+
+@router.put("/{ticket_id}/recipient")
+def upsert_ticket_recipient(
+    ticket_id: int,
+    payload: AdminRecipientUpdateRequest,
+    auth: Tuple[Admin, AdminSession] = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    admin, _ = auth
+    t = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+    if not t:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="티켓을 찾을 수 없습니다.")
+    name = payload.name.strip()
+    sid = payload.student_id.strip()
+    phone = payload.phone.strip()
+    if not name or not sid or len("".join(c for c in phone if c.isdigit())) < 4:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="이름, 학번, 전화번호를 정확히 입력하세요.")
+
+    now = datetime.now(timezone.utc)
+    retention_days = int(get_setting(db, "retention_days", 16))
+    rec = db.query(Recipient).filter(Recipient.ticket_id == ticket_id).first()
+    if rec:
+        rec.name = name
+        rec.student_id = sid
+        rec.phone = phone
+        rec.pii_deleted_at = None
+        if not rec.retention_until or rec.retention_until < now:
+            rec.retention_until = now + timedelta(days=retention_days)
+    else:
+        rec = Recipient(
+            ticket_id=ticket_id,
+            name=name,
+            student_id=sid,
+            phone=phone,
+            consent_agreed=True,
+            consent_version=str(get_setting(db, "consent_version", "2026.1")),
+            consent_at=now,
+            retention_until=now + timedelta(days=retention_days),
+        )
+        db.add(rec)
+    log_audit(
+        db,
+        actor_type=admin.role,
+        actor_id=str(admin.id),
+        action="recipient_updated_by_admin",
+        target_type="ticket",
+        target_id=str(ticket_id),
+        detail={"student_id": sid},
+    )
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/{ticket_id}/photo")
 def get_ticket_photo(
     ticket_id: int,
