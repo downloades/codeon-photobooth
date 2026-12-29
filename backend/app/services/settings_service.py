@@ -55,6 +55,7 @@ DEFAULT_SYSTEM_SETTINGS: Dict[str, Any] = {
     "retention_days": 16,
     "reauth_ttl_seconds": 60,
     # /share 문의·소통 창구 설정
+    "share_enabled": False,
     "share_contact_notice": "사진 조회가 안 되거나 오류가 있으면 아래 창구로 문의해 주세요.",
     "share_contact_channels": [],
     # 이메일(Gmail SMTP) 알림 설정
