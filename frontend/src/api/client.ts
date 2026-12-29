@@ -19,6 +19,12 @@ export function emitDbResetState(resetting: boolean) {
   }
 }
 
+export function emitAdminUnauthorized(detail: string) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("codeon:admin-unauthorized", { detail: { detail } }));
+  }
+}
+
 export async function apiFetch<T>(
   url: string,
   options: RequestInit & { captureSession?: string; displayToken?: string } = {}
@@ -53,6 +59,9 @@ export async function apiFetch<T>(
       }
     } catch {
       // ignore
+    }
+    if (res.status === 401 && url.startsWith("/api/admin/")) {
+      emitAdminUnauthorized(detail);
     }
     throw new ApiError(res.status, detail);
   }

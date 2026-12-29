@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
@@ -113,7 +115,23 @@ def _sync_health_error(
         resolve_errors(db, source=source, code=code)
 
 
-def reconcile_system_health(db: Session) -> None:
+_HEALTH_LOCK = Lock()
+_LAST_RECONCILE_TS = 0.0
+_RECONCILE_MIN_INTERVAL_SEC = 4.0
+
+
+def reconcile_system_health(db: Session, *, force: bool = False) -> None:
+    global _LAST_RECONCILE_TS
+    now_mono = time.monotonic()
+    if not force:
+        with _HEALTH_LOCK:
+            if now_mono - _LAST_RECONCILE_TS < _RECONCILE_MIN_INTERVAL_SEC:
+                return
+            _LAST_RECONCILE_TS = now_mono
+    else:
+        with _HEALTH_LOCK:
+            _LAST_RECONCILE_TS = now_mono
+
     settings = get_settings()
     storage = settings.storage_path
     now = datetime.now(timezone.utc)
@@ -372,4 +390,5 @@ def reconcile_system_health(db: Session) -> None:
     except Exception:
         pass
 
-    db.commit()
+    if db.new or db.dirty or db.deleted:
+        db.commit()

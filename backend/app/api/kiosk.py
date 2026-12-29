@@ -186,6 +186,20 @@ def get_frame_asset(frame_id: int, kind: str, db: Session = Depends(get_db)):
     if not filename:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임 이미지를 찾을 수 없습니다.")
     path = safe_join(get_settings().storage_path / "frames", filename)
+    if not path.exists() and kind == "thumb" and frame.bg_filename:
+        try:
+            from app.api.frames import _build_auto_thumbnail
+            frames_dir = get_settings().storage_path / "frames"
+            bg_path = safe_join(frames_dir, frame.bg_filename)
+            if bg_path.exists():
+                ov_bytes = None
+                if frame.overlay_filename:
+                    ov_path = safe_join(frames_dir, frame.overlay_filename)
+                    if ov_path.exists():
+                        ov_bytes = ov_path.read_bytes()
+                path.write_bytes(_build_auto_thumbnail(bg_path.read_bytes(), ov_bytes))
+        except Exception:
+            pass
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="프레임 파일이 존재하지 않습니다.")
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "public, max-age=300"})

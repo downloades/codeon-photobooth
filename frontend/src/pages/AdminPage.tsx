@@ -116,15 +116,21 @@ export default function AdminPage() {
   }, [admin]);
 
   useEffect(() => {
-    if (!sessionStorage.getItem(ADMIN_TAB_KEY)) {
-      apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    const onUnauthorized = (ev: Event) => {
+      const msg = (ev as CustomEvent<{ detail?: string }>).detail?.detail;
+      sessionStorage.removeItem(ADMIN_TAB_KEY);
       setAdmin(null);
       setCsrfToken(null);
-      setLoading(false);
-      return;
-    }
+      if (msg) setLoginError(msg);
+    };
+    window.addEventListener("codeon:admin-unauthorized", onUnauthorized);
+    return () => window.removeEventListener("codeon:admin-unauthorized", onUnauthorized);
+  }, []);
+
+  useEffect(() => {
     apiFetch<AdminUser>("/api/auth/me")
       .then((u) => {
+        sessionStorage.setItem(ADMIN_TAB_KEY, "1");
         setAdmin(u);
         setCsrfToken(u.csrf_token);
       })

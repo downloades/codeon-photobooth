@@ -10,7 +10,7 @@ import { createBackdropClickHandler, handleBackdropPointerDown } from "../../uti
 
 export function FramesSubTab({ admin }: { admin: AdminUser }) {
   const { toast, webAlert, webConfirm, webPrompt, withLoading } = useFeedback();
-  const [frames, setFrames] = useState<{ id: number; name: string; slug: string; is_active: boolean; sort_order: number; thumb_url: string | null; slots: { x: number; y: number; w: number; h: number }[] }[]>([]);
+  const [frames, setFrames] = useState<{ id: number; name: string; slug: string; is_active: boolean; sort_order: number; thumb_url: string | null; bg_url?: string | null; slots: { x: number; y: number; w: number; h: number }[] }[]>([]);
   const [name, setName] = useState("");
   const [bgFile, setBgFile] = useState<File | null>(null);
   const [ovFile, setOvFile] = useState<File | null>(null);
@@ -153,7 +153,29 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {frames.map((f) => (
           <div key={f.id} className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
-            {f.thumb_url && <img src={f.thumb_url} alt={f.name} className="w-full aspect-[2/3] object-cover rounded border border-stone-200" />}
+            {(f.thumb_url || f.bg_url) && (
+              <img
+                src={f.thumb_url || f.bg_url || ""}
+                alt={f.name}
+                loading="lazy"
+                decoding="async"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  const tries = Number(img.dataset.retry || "0");
+                  const base = f.thumb_url || f.bg_url || "";
+                  if (tries < 2 && base) {
+                    img.dataset.retry = String(tries + 1);
+                    window.setTimeout(() => {
+                      img.src = `${base}${base.includes("?") ? "&" : "?"}r=${tries + 1}`;
+                    }, 350 * (tries + 1));
+                  } else if (f.bg_url && img.src !== f.bg_url && !img.dataset.fallbackBg) {
+                    img.dataset.fallbackBg = "1";
+                    img.src = f.bg_url;
+                  }
+                }}
+                className="w-full aspect-[2/3] object-cover rounded border border-stone-200 bg-stone-50"
+              />
+            )}
             <div className="flex items-center justify-between">
               <div>
                 <div className="font-bold">{f.name}</div>
