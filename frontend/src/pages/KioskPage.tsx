@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../utils/modalBackdrop";
 import {
   AlertCircle,
+  ArrowLeft,
   Camera,
   CheckCircle2,
   FlipHorizontal,
@@ -44,6 +46,9 @@ interface KioskStatus {
     event_name: string;
     club_name: string;
     school_name: string;
+    site_tab_title?: string;
+    brand_en_name?: string;
+    brand_ko_title?: string;
     event_date: string;
     user_notice: string;
     claim_notice: string;
@@ -207,10 +212,35 @@ export default function KioskPage() {
   const [autoReturnLeft, setAutoReturnLeft] = useState<number | null>(null);
   const [idleWarningLeft, setIdleWarningLeft] = useState<number | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
+  const stepRef = useRef<Step>(step);
+  stepRef.current = step;
+  const kioskUuidRef = useRef<string>("");
+  if (!kioskUuidRef.current) {
+    try {
+      const existing = localStorage.getItem("codeon_kiosk_client_uuid");
+      if (existing) {
+        kioskUuidRef.current = existing;
+      } else {
+        const gen =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `kiosk-${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem("codeon_kiosk_client_uuid", gen);
+        kioskUuidRef.current = gen;
+      }
+    } catch {
+      kioskUuidRef.current = "kiosk-local";
+    }
+  }
 
   const loadStatus = useCallback(async () => {
     try {
-      const data = await apiFetch<KioskStatus>("/api/kiosk/status");
+      const data = await apiFetch<KioskStatus>("/api/kiosk/status", {
+        headers: {
+          "X-Client-UUID": kioskUuidRef.current,
+          "X-Kiosk-Step": stepRef.current,
+        },
+      });
       setStatusData(data);
       setNetworkError(false);
     } catch {
@@ -219,11 +249,29 @@ export default function KioskPage() {
   }, []);
 
   useEffect(() => {
-    loadStatus();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") loadStatus();
-    }, 1000);
-    return () => window.clearInterval(timer);
+    let active = true;
+    let timer: number | undefined;
+    const loop = async () => {
+      if (!active) return;
+      if (document.visibilityState === "visible") {
+        await loadStatus();
+      }
+      if (active) {
+        timer = window.setTimeout(loop, 1000);
+      }
+    };
+    loop();
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void loadStatus();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [loadStatus]);
 
   // Track device portrait/landscape orientation
@@ -484,6 +532,7 @@ export default function KioskPage() {
     setCamError(null);
     setCaptureError(null);
     setOrderResult(null);
+    setPrintCopies(1);
     setAutoReturnLeft(null);
     setStep("welcome");
     loadStatus();
@@ -496,6 +545,32 @@ export default function KioskPage() {
       }).catch(() => {});
     }
   }, [loadStatus, previewUrl, stopCamera]);
+
+  const handleBackFromRecipient = useCallback(async () => {
+    if (busy) return;
+    if (sessionToken) {
+      try {
+        await apiFetch("/api/kiosk/session/abort", {
+          method: "POST",
+          headers: { "X-Capture-Session": sessionToken },
+        });
+      } catch {
+        // ignore if already expired
+      }
+    }
+    sessionStorage.removeItem(SESSION_KEY);
+    setSessionToken(null);
+    setTicketInfo(null);
+    setRecName("");
+    setRecStudentId("");
+    setRecPhone("");
+    setConsentAgreed(false);
+    setRecError(null);
+    setCodeInput("");
+    setVerifyError(null);
+    setPrintCopies(1);
+    setStep("verify");
+  }, [busy, sessionToken]);
 
   // Hardware back button handling (QA-04)
   useEffect(() => {
@@ -911,6 +986,12 @@ export default function KioskPage() {
 
   const opBlocked = statusData && !statusData.can_accept_new && step === "welcome";
 
+  useEffect(() => {
+    if (statusData?.event.site_tab_title) {
+      document.title = statusData.event.site_tab_title;
+    }
+  }, [statusData?.event.site_tab_title]);
+
   return (
     <div className="min-h-dvh bg-stone-100 text-stone-900 flex flex-col break-keep">
       {/* Top minimal bar */}
@@ -918,9 +999,12 @@ export default function KioskPage() {
         <div className="flex items-center gap-3">
           <img src="/icon.svg" alt="CODEON" className="w-8 h-8 rounded" />
           <div>
-            <p className="text-xs font-semibold tracking-wider text-stone-500">CODEON PHOTOBOOTH</p>
+            <p className="text-xs font-semibold tracking-wider text-stone-500">
+              {statusData?.event.brand_en_name || "CODEON PHOTOBOOTH"}
+            </p>
             <h1 className="text-sm font-bold text-stone-900">
-              {statusData?.event.school_name || "치동고등학교"} {statusData?.event.club_name || "코드온"} 포토부스
+              {statusData?.event.brand_ko_title?.trim() ||
+                `${statusData?.event.school_name ? `${statusData.event.school_name} ` : ""}${statusData?.event.club_name || "코드온"} 포토부스`}
             </h1>
           </div>
         </div>
@@ -1023,7 +1107,16 @@ export default function KioskPage() {
         {step === "verify" && (
           <div className="w-full max-w-xl bg-white border border-stone-200 rounded-xl p-6 md:p-8 space-y-6">
             <div>
-              <span className="text-xs font-semibold text-stone-500">STEP 1 / 5</span>
+              {!sessionToken && (
+                <button
+                  type="button"
+                  onClick={resetToWelcome}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-stone-500 hover:text-stone-900 mb-2"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> 이전
+                </button>
+              )}
+              <span className="block text-xs font-semibold text-stone-500">STEP 1 / 5</span>
               <h2 className="text-2xl font-bold mt-1">티켓 인증</h2>
               <p className="text-sm text-stone-600 mt-1">티켓 앞면의 촬영용 QR을 스캔하거나 촬영 코드를 입력해주세요.</p>
             </div>
@@ -1069,14 +1162,25 @@ export default function KioskPage() {
               }}
               className="space-y-4"
             >
-              <input
-                type="text"
-                value={codeInput}
-                onChange={(e) => setCodeInput(normalizeCodeInput(e.target.value))}
-                placeholder="예: A7K4-X9P2"
-                maxLength={9}
-                className="w-full px-4 py-4 text-center text-2xl font-mono font-bold tracking-widest border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 uppercase"
-              />
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-sm font-semibold text-stone-700">
+                    촬영 코드 <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-xs text-stone-500">
+                    <span className="text-red-500 font-semibold">*</span> 표시는 필수 입력 항목입니다.
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(normalizeCodeInput(e.target.value))}
+                  placeholder="예: A7K4-X9P2"
+                  maxLength={9}
+                  className="w-full px-4 py-4 text-center text-2xl font-mono font-bold tracking-widest border border-stone-300 rounded-lg focus:outline-none focus:border-stone-900 uppercase"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={busy}
@@ -1092,9 +1196,20 @@ export default function KioskPage() {
         {step === "recipient" && (
           <form onSubmit={handleSaveRecipient} className="w-full max-w-xl bg-white border border-stone-200 rounded-xl p-6 md:p-8 space-y-5">
             <div>
-              <span className="text-xs font-semibold text-stone-500">STEP 2 / 5</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleBackFromRecipient}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-stone-500 hover:text-stone-900 mb-2 disabled:opacity-40"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> 이전 (티켓 다시 인증)
+              </button>
+              <span className="block text-xs font-semibold text-stone-500">STEP 2 / 5</span>
               <h2 className="text-2xl font-bold mt-1">대표 수령인 정보 입력</h2>
               <p className="text-sm text-stone-600 mt-1">인화 오류 또는 미수령 시 연락과 본인 확인을 위해 대표 수령인 1명의 정보를 입력합니다.</p>
+              <p className="text-xs text-stone-500 mt-1.5">
+                <span className="text-red-500 font-semibold">*</span> 표시는 필수 입력 항목입니다.
+              </p>
             </div>
 
             {recError && (
@@ -1106,7 +1221,9 @@ export default function KioskPage() {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-semibold mb-1.5">대표 수령인 이름</label>
+                <label className="block text-sm font-semibold mb-1.5">
+                  대표 수령인 이름 <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -1121,7 +1238,9 @@ export default function KioskPage() {
                 {recTouched.name && recNameErr && <p className="text-xs text-red-600 mt-1">{recNameErr}</p>}
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1.5">학번</label>
+                <label className="block text-sm font-semibold mb-1.5">
+                  학번 <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -1138,7 +1257,9 @@ export default function KioskPage() {
                 {recTouched.studentId && recStudentIdErr && <p className="text-xs text-red-600 mt-1">{recStudentIdErr}</p>}
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1.5">전화번호</label>
+                <label className="block text-sm font-semibold mb-1.5">
+                  전화번호 <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="tel"
                   required
@@ -1168,7 +1289,9 @@ export default function KioskPage() {
                   onChange={(e) => setConsentAgreed(e.target.checked)}
                   className="w-5 h-5 accent-stone-900"
                 />
-                <span>위 개인정보 수집·이용 및 팀원 촬영 안내에 동의합니다.</span>
+                <span>
+                  위 개인정보 수집·이용 및 팀원 촬영 안내에 동의합니다. <span className="text-red-500">*</span>
+                </span>
               </label>
             </div>
 
@@ -1748,12 +1871,11 @@ export default function KioskPage() {
 
       {idleWarningLeft !== null && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              lastActivityRef.current = Date.now();
-              setIdleWarningLeft(null);
-            }
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => {
+            lastActivityRef.current = Date.now();
+            setIdleWarningLeft(null);
+          })}
           className="fixed inset-0 w-screen h-dvh z-[120] bg-black/60 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 text-center space-y-4 shadow-xl">

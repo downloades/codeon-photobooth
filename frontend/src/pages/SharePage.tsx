@@ -1,8 +1,24 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, ArrowLeft, CalendarClock, Download, Image as ImageIcon, ShieldCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CalendarClock,
+  Download,
+  ExternalLink,
+  Image as ImageIcon,
+  Instagram,
+  Mail,
+  MessageCircle,
+  Phone,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
 import { apiFetch, ApiError } from "../api/client";
 import { useFeedback } from "../components/ui/FeedbackProvider";
 import { validatePhone, validateRecipientName, validateStudentId } from "../utils/recipientValidation";
+import { isSafeContactUrl, ShareContactChannel, ShareContactChannelType } from "../utils/shareContact";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../utils/modalBackdrop";
 
 type ShareStep = "welcome" | "lookup" | "gallery";
 
@@ -10,8 +26,13 @@ interface ShareInfo {
   event_name: string;
   school_name: string;
   club_name: string;
+  site_tab_title?: string;
+  brand_en_name?: string;
+  brand_ko_title?: string;
   event_date: string;
   retention_days: number;
+  contact_notice?: string;
+  contact_channels?: ShareContactChannel[];
 }
 
 interface SharePhotoItem {
@@ -72,6 +93,81 @@ function formatDdayBadge(retentionUntil: string | null): string | null {
   return "만료됨";
 }
 
+function ContactChannelIcon({ type }: { type: ShareContactChannelType }) {
+  switch (type) {
+    case "instagram":
+      return <Instagram className="w-3.5 h-3.5 shrink-0" />;
+    case "kakao":
+      return <MessageCircle className="w-3.5 h-3.5 shrink-0" />;
+    case "class_info":
+      return <UserCheck className="w-3.5 h-3.5 shrink-0" />;
+    case "email":
+      return <Mail className="w-3.5 h-3.5 shrink-0" />;
+    case "phone":
+      return <Phone className="w-3.5 h-3.5 shrink-0" />;
+    default:
+      return <MessageCircle className="w-3.5 h-3.5 shrink-0" />;
+  }
+}
+
+function ShareContactSection({
+  notice,
+  channels,
+}: {
+  notice?: string;
+  channels?: ShareContactChannel[];
+}) {
+  if (!channels || channels.length === 0) return null;
+  return (
+    <div className="space-y-3 text-left">
+      <p className="text-sm text-stone-600 leading-relaxed">
+        {notice || "사진 조회가 안 되거나 오류가 있으면 아래 창구로 문의해 주세요."}
+      </p>
+      <div className="space-y-2">
+        {channels.map((ch) => {
+          const hasLink = isSafeContactUrl(ch.url);
+          const content = (
+            <>
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-lg bg-stone-100 text-stone-700 flex items-center justify-center shrink-0">
+                  <ContactChannelIcon type={ch.type} />
+                </span>
+                <div className="min-w-0">
+                  {ch.label && <div className="text-xs font-semibold text-stone-500 truncate">{ch.label}</div>}
+                  <div className="text-sm font-bold text-stone-900 truncate">{ch.value || ch.url}</div>
+                </div>
+              </div>
+              {hasLink && <ExternalLink className="w-4 h-4 text-stone-400 shrink-0" />}
+            </>
+          );
+
+          if (hasLink) {
+            return (
+              <a
+                key={ch.id}
+                href={ch.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70 hover:bg-stone-100 hover:border-stone-300 transition"
+              >
+                {content}
+              </a>
+            );
+          }
+          return (
+            <div
+              key={ch.id}
+              className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70"
+            >
+              {content}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function SharePage() {
   const { webAlert } = useFeedback();
   const [step, setStep] = useState<ShareStep>("welcome");
@@ -91,6 +187,8 @@ export default function SharePage() {
   const [clientUuid] = useState<string>(() => getOrCreateClientUuid());
   const [savingAll, setSavingAll] = useState(false);
   const [cooldownLeft, setCooldownLeft] = useState<number>(0);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [inquiryUnread, setInquiryUnread] = useState<number>(0);
 
   useEffect(() => {
     if (cooldownLeft <= 0) return;
@@ -104,7 +202,10 @@ export default function SharePage() {
     apiFetch<ShareInfo>("/api/share/info")
       .then(setInfo)
       .catch(() => {});
-  }, []);
+    apiFetch<{ unread_count: number }>(`/api/inquiry/badge?client_uuid=${encodeURIComponent(clientUuid)}`)
+      .then((res) => setInquiryUnread(res.unread_count ?? 0))
+      .catch(() => {});
+  }, [clientUuid]);
 
   const nameErr = validateRecipientName(name);
   const studentIdErr = validateStudentId(studentId);
@@ -132,14 +233,21 @@ export default function SharePage() {
         }),
       });
       if (!res.items || res.items.length === 0) {
+        const contactSummary =
+          info?.contact_channels && info.contact_channels.length > 0
+            ? "\n문의: " +
+              info.contact_channels
+                .map((ch) => [ch.label, ch.value || ch.url].filter(Boolean).join(" "))
+                .join(" / ")
+            : "";
         if ((res.expired_count ?? 0) > 0) {
           await webAlert(
-            "보관 기한이 지나 조회 및 다운로드할 수 없습니다.\n자세한 내용은 부스 운영진에게 문의해 주세요.",
+            `보관 기한이 지나 조회 및 다운로드할 수 없습니다.\n자세한 내용은 부스 운영진에게 문의해 주세요.${contactSummary}`,
             "보관 기한 만료"
           );
         } else {
           await webAlert(
-            "입력하신 이름·학번·전화번호와 일치하는 사진 정보가 없습니다.\n촬영 시 입력한 정보와 동일한지 다시 확인해 주세요.",
+            `입력하신 이름·학번·전화번호와 일치하는 사진 정보가 없습니다.\n촬영 시 입력한 정보와 동일한지 다시 확인해 주세요.${contactSummary}`,
             "일치하는 정보 없음"
           );
         }
@@ -193,21 +301,30 @@ export default function SharePage() {
 
   const retentionDays = info?.retention_days ?? 16;
 
+  useEffect(() => {
+    if (info?.site_tab_title) {
+      document.title = info.site_tab_title;
+    }
+  }, [info?.site_tab_title]);
+
   return (
     <div className="min-h-dvh bg-stone-100 text-stone-900 flex flex-col break-keep">
       <header className="bg-white border-b border-stone-200 px-5 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <img src="/icon.svg" alt="CODEON" className="w-8 h-8 rounded" />
           <div>
-            <p className="text-xs font-semibold tracking-wider text-stone-500">CODEON PHOTOBOOTH</p>
+            <p className="text-xs font-semibold tracking-wider text-stone-500">
+              {info?.brand_en_name || "CODEON PHOTOBOOTH"}
+            </p>
             <h1 className="text-sm font-bold text-stone-900">
-              {info?.school_name || "치동고등학교"} {info?.club_name || "코드온"} 포토부스
+              {info?.brand_ko_title?.trim() ||
+                `${info?.school_name ? `${info.school_name} ` : ""}${info?.club_name || "코드온"} 포토부스`}
             </h1>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 flex items-start sm:items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <main className="flex-1 flex items-start sm:items-center justify-center p-4 pb-20 sm:p-6 overflow-y-auto">
         {step === "welcome" && (
           <div className="my-auto w-full max-w-2xl bg-white border border-stone-200 rounded-xl p-6 sm:p-8 md:p-12 text-center space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
@@ -272,6 +389,9 @@ export default function SharePage() {
               <p className="text-sm text-stone-600 mt-1">
                 촬영 시 입력했던 대표자 이름·학번·전화번호를 입력하면 본인 팀의 완성본 사진을 모두 불러옵니다.
               </p>
+              <p className="text-xs text-stone-500 mt-1.5">
+                <span className="text-red-500 font-semibold">*</span> 표시는 필수 입력 항목입니다.
+              </p>
             </div>
 
             {error && (
@@ -283,7 +403,9 @@ export default function SharePage() {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-semibold mb-1.5">대표자 이름</label>
+                <label className="block text-sm font-semibold mb-1.5">
+                  대표자 이름 <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -298,7 +420,9 @@ export default function SharePage() {
                 {touched.name && nameErr && <p className="text-xs text-red-600 mt-1">{nameErr}</p>}
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1.5">학번</label>
+                <label className="block text-sm font-semibold mb-1.5">
+                  학번 <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -315,7 +439,9 @@ export default function SharePage() {
                 {touched.studentId && studentIdErr && <p className="text-xs text-red-600 mt-1">{studentIdErr}</p>}
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1.5">전화번호</label>
+                <label className="block text-sm font-semibold mb-1.5">
+                  전화번호 <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="tel"
                   required
@@ -439,11 +565,38 @@ export default function SharePage() {
         )}
       </main>
 
+      {contactOpen && info?.contact_channels && info.contact_channels.length > 0 && (
+        <div
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setContactOpen(false))}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div className="max-w-md w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-stone-200 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-stone-900 flex items-center gap-2">
+                <MessageCircle className="w-4 h-4" />
+                <span>포토부스 문의하기</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setContactOpen(false)}
+                className="text-xs px-2.5 py-1.5 border border-stone-300 rounded-lg hover:bg-stone-50 font-semibold"
+              >
+                닫기
+              </button>
+            </div>
+            <ShareContactSection
+              notice={info?.contact_notice}
+              channels={info?.contact_channels}
+            />
+          </div>
+        </div>
+      )}
+
       {zoomItem && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setZoomItem(null);
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setZoomItem(null))}
           className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <div className="max-w-lg w-full bg-white rounded-xl overflow-hidden shadow-2xl">
@@ -472,6 +625,21 @@ export default function SharePage() {
           </div>
         </div>
       )}
+
+      <Link
+        to="/inquiry"
+        aria-label="문의하기"
+        title="문의하기"
+        className="fixed bottom-5 right-5 z-40 px-4 py-3 rounded-full bg-stone-900 text-white shadow-lg hover:bg-stone-800 active:scale-95 transition inline-flex items-center gap-2 text-sm font-bold"
+      >
+        <Mail className="w-5 h-5 shrink-0" />
+        <span>문의하기</span>
+        {inquiryUnread > 0 && (
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center shadow">
+            {inquiryUnread}
+          </span>
+        )}
+      </Link>
     </div>
   );
 }

@@ -165,7 +165,7 @@ def list_batches(
             "issued_quantity": b.quantity,
             "is_test": b.is_test,
             "memo": b.memo,
-            "created_at": b.created_at.isoformat(),
+            "created_at": iso_utc(b.created_at),
         }
         for b in batches
         if int(counts.get(b.id, 0)) > 0
@@ -248,6 +248,7 @@ def _serialize_ticket_row(
             "student_id": mask_student_id(rec.student_id) if rec and not rec.pii_deleted_at else None,
             "phone": mask_phone(rec.phone) if rec and not rec.pii_deleted_at else None,
             "pii_deleted": bool(rec.pii_deleted_at) if rec else False,
+            "retention_until": iso_utc(rec.retention_until) if rec and not rec.pii_deleted_at else None,
         }
         if rec
         else None,
@@ -600,11 +601,11 @@ def get_ticket_detail(
     contacts = db.query(ContactRecord).filter(ContactRecord.ticket_id == t.id).order_by(ContactRecord.id.desc()).all()
     data = _serialize_ticket_row(t, len(notes), has_important_note=any(n.is_important for n in notes))
     data["notes"] = [
-        {"id": n.id, "content": n.content, "is_important": n.is_important, "created_at": n.created_at.isoformat()}
+        {"id": n.id, "content": n.content, "is_important": n.is_important, "created_at": iso_utc(n.created_at)}
         for n in notes
     ]
     data["contacts"] = [
-        {"id": c.id, "contact_status": c.contact_status, "note": c.note, "created_at": c.created_at.isoformat()}
+        {"id": c.id, "contact_status": c.contact_status, "note": c.note, "created_at": iso_utc(c.created_at)}
         for c in contacts
     ]
     data["jobs"] = [
@@ -617,7 +618,7 @@ def get_ticket_detail(
             "copies_failed": j.copies_failed,
             "status": j.status,
             "error_message": j.error_message,
-            "created_at": j.created_at.isoformat(),
+            "created_at": iso_utc(j.created_at),
         }
         for j in (t.print_order.jobs if t.print_order else [])
     ]
@@ -670,9 +671,9 @@ def get_ticket_pii(
         "name": rec.name,
         "student_id": rec.student_id,
         "phone": rec.phone,
-        "consent_at": rec.consent_at.isoformat(),
+        "consent_at": iso_utc(rec.consent_at),
         "consent_version": rec.consent_version,
-        "retention_until": rec.retention_until.isoformat() if rec.retention_until else None,
+        "retention_until": iso_utc(rec.retention_until),
     }
 
 

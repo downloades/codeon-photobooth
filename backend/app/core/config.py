@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     DEFAULT_REAUTH_TTL_SECONDS: int = 60
     DEFAULT_RETENTION_DAYS: int = 16
 
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_NAME: str = "코드온 포토부스"
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
@@ -54,7 +60,7 @@ class Settings(BaseSettings):
 
     def ensure_dirs(self) -> None:
         self.storage_path.mkdir(parents=True, exist_ok=True)
-        for sub in ("captures", "finals", "frames", "temp", "exports"):
+        for sub in ("captures", "finals", "frames", "temp", "exports", "inquiries"):
             (self.storage_path / sub).mkdir(parents=True, exist_ok=True)
         self.backup_path.mkdir(parents=True, exist_ok=True)
         self.log_path.mkdir(parents=True, exist_ok=True)

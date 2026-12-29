@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import get_settings
 from app.core.database import get_db, immediate_tx
 from app.core.deps import get_current_admin, get_current_agent, require_reauth, require_super_admin
-from app.core.security import generate_secure_token, hash_token, safe_join
+from app.core.security import generate_secure_token, hash_token, iso_utc, safe_join
 from app.models import (
     Admin,
     AdminSession,
@@ -415,7 +415,7 @@ def list_agents(
                 "paper_status": a.paper_status if is_online else "unknown",
                 "ink_status": a.ink_status if is_online else "unknown",
                 "auto_print_enabled": a.auto_print_enabled,
-                "last_seen_at": a.last_seen_at.isoformat() if a.last_seen_at else None,
+                "last_seen_at": iso_utc(a.last_seen_at),
                 "last_error": a.last_error,
             }
         )
@@ -541,7 +541,7 @@ def get_print_queue(
         "poll_ms": int(get_setting(db, "poll_queue_ms", 1000)),
         "total_pending_orders": len(pending_orders),
         "total_pending_sheets": total_pending_sheets,
-        "pending_sheets_warning_threshold": int(get_setting(db, "pending_sheets_warning_threshold", 30)),
+        "pending_sheets_warning_threshold": int(get_setting(db, "pending_sheets_warning_threshold", 5)),
         "estimated_seconds_per_sheet": int(get_setting(db, "estimated_seconds_per_sheet", 41)),
         "orders": [
             {
@@ -558,7 +558,7 @@ def get_print_queue(
                 "is_mock": o.is_mock,
                 "is_test": o.is_test,
                 "priority": o.priority,
-                "created_at": o.created_at.isoformat(),
+                "created_at": iso_utc(o.created_at),
                 "jobs": [
                     {
                         "job_id": j.id,
@@ -571,7 +571,7 @@ def get_print_queue(
                         "agent_name": j.agent.name if j.agent else None,
                         "error_message": j.error_message,
                         "reason": j.reason,
-                        "created_at": j.created_at.isoformat(),
+                        "created_at": iso_utc(j.created_at),
                     }
                     for j in sorted(o.jobs, key=lambda x: x.id)
                 ],

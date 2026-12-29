@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from openpyxl import Workbook
 from pydantic import BaseModel, Field
 from sqlalchemy import asc, desc, func, text
@@ -33,6 +33,7 @@ from app.models import (
     ErrorLog,
     FinalPhoto,
     Frame,
+    Inquiry,
     InventoryReservation,
     InventoryTransaction,
     PrintAgent,
@@ -49,10 +50,18 @@ from app.models import (
     TicketReissue,
 )
 from app.services.audit_service import log_audit, reconcile_system_health, resolve_errors
+from app.services.device_presence import get_connected_devices, record_device_presence
 from app.services.bootstrap_service import ensure_bootstrap_data
 from app.services.inventory_service import consume_printed_sheets, get_inventory_summary, release_reservation
 from app.services.print_readiness import estimate_queue_wait_seconds, estimate_seconds_per_sheet, get_equipment_readiness
-from app.services.settings_service import DEFAULT_SYSTEM_SETTINGS, apply_auto_close_if_due, get_all_settings, get_setting, set_settings
+from app.services.settings_service import (
+    DEFAULT_SYSTEM_SETTINGS,
+    apply_auto_close_if_due,
+    get_all_settings,
+    get_setting,
+    sanitize_share_contact_channels,
+    set_settings,
+)
 
 router = APIRouter(tags=["admin-ops"])
 
@@ -137,9 +146,11 @@ def start_display_test_sequence(
 
 @router.get("/api/display/status")
 def display_board_status(
+    request: Request,
     _token: str = Depends(verify_display_token),
     db: Session = Depends(get_db),
 ):
+    record_device_presence("display", request, step="live")
     op_status = get_setting(db, "operation_status", "accepting")
     readiness = get_equipment_readiness(db)
     sec_per_sheet = estimate_seconds_per_sheet(db)
@@ -207,6 +218,11 @@ def display_board_status(
         "poll_ms": int(get_setting(db, "poll_display_ms", 1000)),
         "callout_seconds": int(get_setting(db, "display_callout_seconds", 5)),
         "voice_name": str(get_setting(db, "display_voice_name", "")),
+        "site_tab_title": str(get_setting(db, "site_tab_title", "코드온 포토부스 | CODEON PHOTOBOOTH")),
+        "brand_en_name": str(get_setting(db, "brand_en_name", "CODEON PHOTOBOOTH")),
+        "brand_ko_title": str(get_setting(db, "brand_ko_title", "")),
+        "school_name": str(get_setting(db, "school_name", "치동고등학교")),
+        "club_name": str(get_setting(db, "club_name", "코드온")),
         "server_time": now.isoformat(),
     }
 
@@ -361,7 +377,7 @@ def admin_dashboard(
         "queue_paused": readiness["queue_paused"],
         "readiness": readiness,
         "pending_orders_count": int(pending_orders_cnt),
-        "pending_sheets_warning_threshold": int(cfg.get("pending_sheets_warning_threshold", 30)),
+        "pending_sheets_warning_threshold": int(cfg.get("pending_sheets_warning_threshold", 5)),
         "auto_pause_on_printer_error": bool(cfg.get("auto_pause_on_printer_error", False)),
         "tickets": {
             "total": total_tickets,
@@ -397,7 +413,7 @@ def admin_dashboard(
                 "code": e.code,
                 "severity": e.severity,
                 "message": e.message,
-                "created_at": e.created_at.isoformat() if e.created_at else None,
+                "created_at": iso_utc(e.created_at),
             }
             for e in unresolved_items
         ],
@@ -412,7 +428,7 @@ def get_inventory(
     db: Session = Depends(get_db),
 ):
     summary = get_inventory_summary(db)
-    txs = db.query(InventoryTransaction).order_by(desc(InventoryTransaction.id)).limit(50).all()
+    txs = db.query(InventoryTransaction).order_by(desc(InventoryTransaction.id)).limit(200).all()
     summary["transactions"] = [
         {
             "id": tx.id,
@@ -420,7 +436,7 @@ def get_inventory(
             "delta": tx.delta,
             "note": tx.note,
             "ticket_id": tx.ticket_id,
-            "created_at": tx.created_at.isoformat(),
+            "created_at": iso_utc(tx.created_at),
         }
         for tx in txs
     ]
@@ -694,7 +710,49 @@ def update_admin_settings(
             min_v = _SETTING_MIN_INT[k]
             if num < min_v:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{k} 값은 {min_v} 이상이어야 합니다.")
+            if k == "capture_shot_count" and num % 4 != 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="촬영 시도 횟수는 4컷 프레임에 맞춰 4의 배수(4, 8, 12...)여야 합니다.")
             sanitized[k] = num
+        elif k in {"event_name", "club_name", "event_date"}:
+            val = str(v or "").strip()
+            if not val:
+                label = "행사명" if k == "event_name" else ("동아리명" if k == "club_name" else "행사 날짜")
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{label}은(는) 필수 입력 항목입니다.")
+            sanitized[k] = val
+        elif k == "share_contact_channels":
+            if not isinstance(v, list):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="소통 창구 목록 형식이 올바르지 않습니다.")
+            sanitized[k] = sanitize_share_contact_channels(v)
+        elif k == "share_contact_notice":
+            sanitized[k] = str(v or "").strip()[:200]
+        elif k == "admin_notify_emails":
+            if not isinstance(v, list):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="관리자 알림 이메일 목록 형식이 올바르지 않습니다.")
+            cleaned_emails: List[str] = []
+            for raw_em in v[:2]:
+                em = str(raw_em or "").strip()
+                if not em:
+                    continue
+                if "@" not in em or "." not in em.split("@", 1)[-1]:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"올바르지 않은 이메일 형식입니다: {em}")
+                cleaned_emails.append(em[:160])
+            if not cleaned_emails:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="관리자 알림 이메일은 최소 1개 이상 입력해야 합니다.")
+            sanitized[k] = cleaned_emails
+        elif k in {"site_tab_title", "brand_en_name"}:
+            val = str(v or "").strip()
+            if not val:
+                label = "브라우저 탭 제목" if k == "site_tab_title" else "상단 영문 브랜드명"
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{label}은(는) 필수 입력 항목입니다.")
+            sanitized[k] = val[:100]
+        elif k == "brand_ko_title":
+            sanitized[k] = str(v or "").strip()[:100]
+        elif k in {"inquiry_admin_email_subject", "inquiry_reply_email_subject"}:
+            val = str(v or "").strip()
+            sanitized[k] = (val or str(DEFAULT_SYSTEM_SETTINGS[k]))[:200]
+        elif k in {"inquiry_admin_email_body", "inquiry_reply_email_body"}:
+            val = str(v or "").strip()
+            sanitized[k] = (val or str(DEFAULT_SYSTEM_SETTINGS[k]))[:4000]
         else:
             sanitized[k] = v
 
@@ -855,10 +913,12 @@ def get_detailed_stats_report(
             matched_cnt = int(d.get("matched_count", 0))
             if matched_cnt > 0:
                 lookup_matched += 1
-            if len(recent_lookups) < 20:
+            if len(recent_lookups) < 200:
                 recent_lookups.append(
                     {
                         "student_id": lg.actor_id or "-",
+                        "name": d.get("input_name") or "-",
+                        "phone": d.get("input_phone") or "-",
                         "matched_count": matched_cnt,
                         "ip": d.get("ip") or lg.ip_address or "-",
                         "internal_ip": d.get("internal_ip") or "-",
@@ -889,6 +949,25 @@ def get_detailed_stats_report(
 
     error_count = db.query(func.count(ErrorLog.id)).scalar() or 0
 
+    inq_rows = db.query(Inquiry).order_by(Inquiry.updated_at.desc(), Inquiry.id.desc()).all()
+    inq_pending = sum(1 for r in inq_rows if r.status == "pending")
+    inq_answered = sum(1 for r in inq_rows if r.status == "answered")
+    inq_closed = sum(1 for r in inq_rows if r.status == "closed")
+    recent_inquiries = [
+        {
+            "id": r.id,
+            "inquiry_no": r.inquiry_no,
+            "category": r.category,
+            "name": r.name,
+            "student_id": r.student_id,
+            "title": r.title,
+            "status": r.status,
+            "created_at": iso_utc(r.created_at),
+            "updated_at": iso_utc(r.updated_at),
+        }
+        for r in inq_rows[:30]
+    ]
+
     return {
         "summary": base,
         "completed_captures": completed_count,
@@ -900,6 +979,17 @@ def get_detailed_stats_report(
             "download_count": len(dl_logs),
             "recent_downloads": recent_downloads,
             "recent_lookups": recent_lookups,
+        },
+        "devices": {
+            "kiosks": get_connected_devices("kiosk"),
+            "displays": get_connected_devices("display"),
+        },
+        "inquiries": {
+            "total_count": len(inq_rows),
+            "pending_count": inq_pending,
+            "answered_count": inq_answered,
+            "closed_count": inq_closed,
+            "recent": recent_inquiries,
         },
         "error_count": int(error_count),
     }
@@ -1065,7 +1155,7 @@ def get_audit_logs(
             "target_type": r.target_type,
             "target_id": r.target_id,
             "detail_json": r.detail_json,
-            "created_at": r.created_at.isoformat(),
+            "created_at": iso_utc(r.created_at),
         }
         for r in rows
     ]
@@ -1093,7 +1183,7 @@ def get_error_logs(
             "ticket_id": r.ticket_id,
             "job_id": r.job_id,
             "resolved": r.resolved,
-            "created_at": r.created_at.isoformat(),
+            "created_at": iso_utc(r.created_at),
         }
         for r in rows
     ]
@@ -1159,7 +1249,7 @@ def list_expired_pii(
             "name_masked": mask_name(r.name),
             "student_id_masked": mask_student_id(r.student_id),
             "phone_masked": mask_phone(r.phone),
-            "retention_until": r.retention_until.isoformat() if r.retention_until else None,
+            "retention_until": iso_utc(r.retention_until),
         }
         for r in rows
     ]
@@ -1243,8 +1333,8 @@ def list_active_capture_sessions(
             "management_no": cs.ticket.management_no if cs.ticket else "-",
             "status": cs.status,
             "retake_count": cs.retake_count,
-            "last_heartbeat_at": cs.last_heartbeat_at.isoformat(),
-            "expires_at": cs.expires_at.isoformat(),
+            "last_heartbeat_at": iso_utc(cs.last_heartbeat_at),
+            "expires_at": iso_utc(cs.expires_at),
             "is_expired": (cs.expires_at.replace(tzinfo=timezone.utc) if cs.expires_at.tzinfo is None else cs.expires_at) <= now,
         }
         for cs in rows
@@ -1546,3 +1636,4 @@ def system_database_reset(
         set_db_resetting(False)
 
     return {"ok": True}
+

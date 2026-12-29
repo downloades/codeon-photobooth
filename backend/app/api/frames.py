@@ -10,12 +10,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_admin, require_reauth, require_super_admin
-from app.core.security import safe_join
+from app.core.security import iso_utc, safe_join
 from app.models import Admin, AdminSession, Frame
 from app.services.audit_service import log_audit
 from app.services.bootstrap_service import DEFAULT_SLOTS
@@ -49,7 +50,7 @@ def list_frames(
             "bg_url": f"/api/kiosk/frames/{f.id}/asset/bg",
             "overlay_url": f"/api/kiosk/frames/{f.id}/asset/overlay" if f.overlay_filename else None,
             "thumb_url": f"/api/kiosk/frames/{f.id}/asset/thumb" if f.thumbnail_filename else None,
-            "updated_at": f.updated_at.isoformat(),
+            "updated_at": iso_utc(f.updated_at),
         }
         for f in frames
     ]
@@ -236,7 +237,7 @@ async def create_frame(
     name: str = Form(...),
     slug: Optional[str] = Form(default=None),
     description: str = Form(""),
-    sort_order: int = Form(10),
+    sort_order: Optional[int] = Form(default=None),
     slots_json: str = Form(json.dumps(DEFAULT_SLOTS)),
     bg_file: UploadFile = File(...),
     overlay_file: Optional[UploadFile] = File(default=None),
@@ -276,6 +277,12 @@ async def create_frame(
     else:
         safe_join(frames_dir, th_name).write_bytes(_build_auto_thumbnail(bg_bytes, ov_bytes))
 
+    if sort_order is None:
+        max_order = db.query(func.max(Frame.sort_order)).scalar()
+        resolved_sort_order = (int(max_order) + 1) if max_order is not None else 1
+    else:
+        resolved_sort_order = sort_order
+
     f = Frame(
         name=name.strip(),
         slug=clean_slug,
@@ -285,7 +292,7 @@ async def create_frame(
         thumbnail_filename=th_name,
         slots_json=json.dumps(parsed_slots),
         is_active=True,
-        sort_order=sort_order,
+        sort_order=resolved_sort_order,
     )
     db.add(f)
     admin, _ = auth

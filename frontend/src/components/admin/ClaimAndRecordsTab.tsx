@@ -4,6 +4,8 @@ import { apiFetch, ApiError } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
 import { AdminUser, TicketRow } from "./AdminTypes";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../../utils/modalBackdrop";
+import { formatRetentionDday } from "../../utils/retentionDday";
 
 interface CapturedPhotoRow {
   id: number;
@@ -437,10 +439,20 @@ export default function ClaimAndRecordsTab({
                 </div>
                 <span className="text-xs font-bold text-stone-700 shrink-0">{r.display_queue_no || "-"}</span>
               </div>
-              <div className="text-xs text-stone-500 mt-0.5 flex justify-between">
+              <div className="text-xs text-stone-500 mt-0.5 flex justify-between items-center gap-2">
                 <span>{r.recipient_masked ? `${r.recipient_masked.name} (${r.recipient_masked.student_id})` : "미촬영"}</span>
-                <span className={r.claim.status === "claimed" ? "text-emerald-700 font-semibold" : ""}>
-                  {r.claim.status === "claimed" ? "수령완료" : r.claim.status === "partial" ? "부분수령" : "미수령"}
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  {(() => {
+                    const dday = formatRetentionDday(r.recipient_masked?.retention_until, r.recipient_masked?.pii_deleted);
+                    return dday ? (
+                      <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200 font-mono text-[10px] font-medium">
+                        {dday}
+                      </span>
+                    ) : null;
+                  })()}
+                  <span className={r.claim.status === "claimed" ? "text-emerald-700 font-semibold" : ""}>
+                    {r.claim.status === "claimed" ? "수령완료" : r.claim.status === "partial" ? "부분수령" : "미수령"}
+                  </span>
                 </span>
               </div>
             </button>
@@ -786,9 +798,8 @@ export default function ClaimAndRecordsTab({
 
       {zoomPhoto && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setZoomPhoto(null);
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setZoomPhoto(null))}
           className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <div className="max-w-2xl w-full bg-white rounded-xl overflow-hidden shadow-2xl">

@@ -33,6 +33,7 @@ export interface TicketRow {
     student_id: string | null;
     phone: string | null;
     pii_deleted: boolean;
+    retention_until?: string | null;
   } | null;
   print_order: {
     id: number;

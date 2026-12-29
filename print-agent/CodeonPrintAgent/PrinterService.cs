@@ -297,50 +297,114 @@ public static class PrinterService
         string printerName,
         string jobLabel,
         CancellationToken ct,
-        int timeoutSeconds = 180)
+        int timeoutSeconds = 180,
+        int refillWaitTimeoutSeconds = 1800,
+        Action<string>? onWaitingNotice = null)
     {
         const uint JOB_STATUS_PAUSED = 0x00000001;
         const uint JOB_STATUS_ERROR = 0x00000002;
+        const uint JOB_STATUS_DELETING = 0x00000004;
         const uint JOB_STATUS_OFFLINE = 0x00000020;
         const uint JOB_STATUS_PAPEROUT = 0x00000040;
+        const uint JOB_STATUS_DELETED = 0x00000100;
         const uint JOB_STATUS_BLOCKED_DEVQ = 0x00000200;
         const uint JOB_STATUS_USER_INTERVENTION = 0x00000400;
 
         var start = DateTime.UtcNow;
+        var activeElapsedSeconds = 0.0;
+        var waitingElapsedSeconds = 0.0;
+        var lastTick = start;
         bool everSawJob = false;
+        bool sawErrorOrPaperOut = false;
+        bool sawDeleted = false;
+        int consecutiveQueryFailures = 0;
+        string? lastNotice = null;
 
         while (!ct.IsCancellationRequested)
         {
-            var elapsed = (DateTime.UtcNow - start).TotalSeconds;
-            if (elapsed > timeoutSeconds)
+            var now = DateTime.UtcNow;
+            var dt = (now - lastTick).TotalSeconds;
+            lastTick = now;
+            var totalElapsed = (now - start).TotalSeconds;
+
+            var health = CheckPrinterHealth(printerName);
+            var (queryOk, foundJob, jobStatus, totalJobs) = InspectSpoolerJob(printerName, jobLabel);
+
+            if (!queryOk)
+            {
+                consecutiveQueryFailures++;
+                if (consecutiveQueryFailures >= 20)
+                {
+                    return (false, "프린터 스풀러 상태를 확인할 수 없습니다.");
+                }
+                await Task.Delay(500, ct);
+                continue;
+            }
+            consecutiveQueryFailures = 0;
+
+            bool healthBlocked = health.PrinterStatus is "disconnected" or "offline" or "error" || health.PaperStatus == "empty";
+            bool jobBlocked = foundJob && (jobStatus & (JOB_STATUS_ERROR | JOB_STATUS_PAPEROUT | JOB_STATUS_OFFLINE | JOB_STATUS_BLOCKED_DEVQ | JOB_STATUS_USER_INTERVENTION | JOB_STATUS_PAUSED)) != 0;
+
+            if (foundJob)
+            {
+                everSawJob = true;
+                if ((jobStatus & (JOB_STATUS_DELETING | JOB_STATUS_DELETED)) != 0)
+                {
+                    sawDeleted = true;
+                }
+            }
+
+            if (jobBlocked || (healthBlocked && (foundJob || everSawJob)))
+            {
+                sawErrorOrPaperOut = true;
+                waitingElapsedSeconds += dt;
+                if (waitingElapsedSeconds > refillWaitTimeoutSeconds)
+                {
+                    return (false, $"용지·카트리지 보충 대기 시간 초과 ({refillWaitTimeoutSeconds / 60}분): 프린터 상태를 확인해주세요.");
+                }
+
+                string notice = (foundJob && (jobStatus & JOB_STATUS_PAPEROUT) != 0) || health.PaperStatus == "empty"
+                    ? "용지 부족: 용지 보충 후 자동 이어서 인화 대기 중..."
+                    : (foundJob && (jobStatus & JOB_STATUS_PAUSED) != 0)
+                    ? "프린터 일시정지 해제 대기 중..."
+                    : "용지·카트리지 또는 프린터 복구 대기 중...";
+
+                if (notice != lastNotice)
+                {
+                    lastNotice = notice;
+                    onWaitingNotice?.Invoke(notice);
+                }
+
+                await Task.Delay(1000, ct);
+                continue;
+            }
+
+            activeElapsedSeconds += dt;
+            if (activeElapsedSeconds > timeoutSeconds)
             {
                 return (false, $"인화 대기 시간 초과 ({timeoutSeconds}초): 프린터 상태를 확인해주세요.");
             }
 
-            var health = CheckPrinterHealth(printerName);
-            if (health.PrinterStatus is "disconnected" or "offline" or "error")
+            if (!foundJob)
             {
-                return (false, health.ErrorMessage ?? "인화 중 프린터 오류가 발생했습니다.");
-            }
+                if (sawDeleted)
+                {
+                    return (false, "프린터 대기열에서 작업이 취소되었습니다.");
+                }
 
-            var (foundJob, jobStatus, totalJobs) = InspectSpoolerJob(printerName, jobLabel);
-            if (foundJob)
-            {
-                everSawJob = true;
-                if ((jobStatus & (JOB_STATUS_ERROR | JOB_STATUS_PAPEROUT | JOB_STATUS_OFFLINE | JOB_STATUS_BLOCKED_DEVQ | JOB_STATUS_USER_INTERVENTION)) != 0)
+                // Do not treat missing job as completed while printer is still in error/offline state
+                if (healthBlocked)
                 {
-                    return (false, $"프린터 스풀러 오류 상태 (0x{jobStatus:X})");
+                    return (false, health.ErrorMessage ?? "인화 중 프린터 오류가 발생했습니다.");
                 }
-                if ((jobStatus & JOB_STATUS_PAUSED) != 0)
-                {
-                    return (false, "프린터 작업이 일시정지되었습니다.");
-                }
-            }
-            else
-            {
+
                 bool printerBusy = health.PrinterStatus == "printing" || totalJobs > 0;
-                if (!printerBusy && (everSawJob || elapsed >= 2.0))
+                if (!printerBusy && (everSawJob || totalElapsed >= 3.0))
                 {
+                    if (sawErrorOrPaperOut && health.PrinterStatus != "connected")
+                    {
+                        return (false, health.ErrorMessage ?? "프린터 상태 확인 필요");
+                    }
                     return (true, null);
                 }
             }
@@ -352,11 +416,11 @@ public static class PrinterService
         return (false, "취소됨");
     }
 
-    private static (bool FoundJob, uint JobStatus, int TotalJobs) InspectSpoolerJob(string printerName, string jobLabel)
+    private static (bool QueryOk, bool FoundJob, uint JobStatus, int TotalJobs) InspectSpoolerJob(string printerName, string jobLabel)
     {
         if (!OpenPrinter(printerName, out IntPtr hPrinter, IntPtr.Zero))
         {
-            return (false, 0, 0);
+            return (false, false, 0, 0);
         }
         IntPtr buffer = IntPtr.Zero;
         try
@@ -364,12 +428,12 @@ public static class PrinterService
             EnumJobs(hPrinter, 0, 100, 1, IntPtr.Zero, 0, out uint needed, out _);
             if (needed == 0)
             {
-                return (false, 0, 0);
+                return (true, false, 0, 0);
             }
             buffer = Marshal.AllocHGlobal((int)needed);
             if (!EnumJobs(hPrinter, 0, 100, 1, buffer, needed, out _, out uint returned))
             {
-                return (false, 0, 0);
+                return (false, false, 0, 0);
             }
 
             int structSize = Marshal.SizeOf<JOB_INFO_1>();
@@ -380,14 +444,14 @@ public static class PrinterService
                 string? docName = info.pDocument != IntPtr.Zero ? Marshal.PtrToStringUni(info.pDocument) : null;
                 if (string.Equals(docName, jobLabel, StringComparison.OrdinalIgnoreCase))
                 {
-                    return (true, info.Status, (int)returned);
+                    return (true, true, info.Status, (int)returned);
                 }
             }
-            return (false, 0, (int)returned);
+            return (true, false, 0, (int)returned);
         }
         catch
         {
-            return (false, 0, 0);
+            return (false, false, 0, 0);
         }
         finally
         {

@@ -204,6 +204,16 @@ export default function DashboardTab({ admin }: { admin: AdminUser }) {
                     ? "인화"
                     : item.source === "kiosk"
                     ? "촬영 키오스크"
+                    : item.source === "display"
+                    ? "전광판"
+                    : item.source === "inventory"
+                    ? "재고·소모품"
+                    : item.source === "email"
+                    ? "이메일"
+                    : item.source === "web"
+                    ? "웹 요청"
+                    : item.source === "env"
+                    ? "환경 설정(.env)"
                     : item.source;
                 const timeStr = item.created_at
                   ? new Date(item.created_at.endsWith("Z") || item.created_at.includes("+") ? item.created_at : `${item.created_at}Z`).toLocaleString("ko-KR")
@@ -247,7 +257,7 @@ export default function DashboardTab({ admin }: { admin: AdminUser }) {
           <p className="text-2xl font-extrabold mt-1">
             완료 {data.print.confirmed_copies}매 <span className="text-sm font-medium text-stone-500">/ 요청 {data.print.requested_copies}매</span>
           </p>
-          <p className={`text-xs mt-1 ${data.print.queued_copies >= (data.pending_sheets_warning_threshold ?? 30) ? "text-red-600 font-semibold" : "text-stone-500"}`}>
+          <p className={`text-xs mt-1 ${data.print.queued_copies >= (data.pending_sheets_warning_threshold ?? 5) ? "text-red-600 font-semibold" : "text-stone-500"}`}>
             대기 {data.pending_orders_count ?? 0}건 ({data.print.queued_copies}매) · 실패 {data.print.failed_copies}매 · 수령 {data.claim.claimed}건
           </p>
         </div>

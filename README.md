@@ -149,9 +149,9 @@ Origin `(0, 0)` is top-left (`X`: `0→1200` right, `Y`: `0→1800` down):
 ### 6. Tech Stack & Directory Structure
 
 - **Frontend (`frontend/`)**: React 18, TypeScript, Vite 6, Tailwind CSS v4, React Router v7, `jsqr`, `lucide-react`, PWA (`sw.js`, `manifest.webmanifest`)
-  - Routes ([`frontend/src/main.tsx`](frontend/src/main.tsx)): `/` (`KioskPage`), `/share` (`SharePage`), `/display` (`DisplayBoardPage`), `/admin/*` (`AdminPage` — Dashboard, Tickets, PrintQueue, ClaimAndRecords, Inventory, Stats, SystemOps)
+  - Routes ([`frontend/src/main.tsx`](frontend/src/main.tsx)): `/` (`KioskPage`), `/share` (`SharePage`), `/inquiry` (`InquiryPage`), `/display` (`DisplayBoardPage`), `/admin/*` (`AdminPage` — Dashboard, Tickets, ClaimAndRecords, PrintQueue, Inventory, Frames, Stats, Inquiries, SystemOps)
 - **Backend (`backend/`)**: Python 3.11+, FastAPI, SQLAlchemy, Alembic, SQLite WAL, Pillow, ReportLab
-  - Routers ([`backend/app/main.py`](backend/app/main.py)): `auth`, `kiosk`, `tickets`, `frames`, `print_agent`, `admin_ops`, `share`, plus `/api/health` and `/api/system/reset-status`
+  - Routers ([`backend/app/main.py`](backend/app/main.py)): `auth`, `kiosk`, `tickets`, `frames`, `print_agent`, `admin_ops`, `share`, `inquiry`, plus `/api/health` and `/api/system/reset-status`
 - **Windows Print Agent (`print-agent/`)**: C# / .NET 8.0 (`net8.0-windows`), WinForms Tray, `System.Drawing.Printing`, `System.Printing.LocalPrintServer`, DPAPI token encryption, `HKCU\...\Run` autostart
 
 ```text
@@ -360,6 +360,48 @@ flowchart LR
 > **GitHub 100MB 제한 및 운영 `.env` 주의**  
 > `self-contained/CodeonPrintAgent.exe`(약 146MB)는 GitHub Releases(`print-agent-dist.zip`)에 보관합니다. 운영 `.env`는 `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`로 설정하고 공개 저장소에 올리지 마세요.
 
+#### 서버 `.env` 환경변수 설정 가이드 (`backend/.env`)
+서버 인프라·보안 키는 웹 UI에서 편집하지 않고, 서버 터미널(SSH)에서 `backend/.env` 파일로만 관리합니다.
+1. 처음 설치 시 예시 파일을 복사해 `.env`를 생성합니다:
+   ```bash
+   cd /home/ubuntu/codeon-photobooth/backend
+   cp .env.example .env
+   nano .env
+   ```
+2. 주요 항목 설명 및 발급/설정 방법:
+   | 변수명 | 설명 | 설정 방법 / 예시 |
+   | --- | --- | --- |
+   | `APP_ENV` | 실행 모드 | 운영 서버는 `production`, 로컬 개발은 `development` |
+   | `BASE_URL` | 서비스 대표 주소 | `https://photo.cdoeroom.cloud` (끝에 `/` 제외) |
+   | `SECRET_KEY` | 세션·다운로드 토큰 서명 비밀키 | 터미널에서 `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` 실행 후 결과 붙여넣기 |
+   | `SESSION_COOKIE_SECURE` | HTTPS 전용 쿠키 | 운영(HTTPS)은 `true`, 로컬(`http://localhost`)은 `false` |
+   | `CORS_ORIGINS` | 허용 프론트엔드 출처 | `https://photo.cdoeroom.cloud` (여러 개면 `,`로 구분) |
+   | `DATABASE_URL` | SQLite DB 경로 | 기본값 `sqlite:///./data/photobooth.db` 유지 권장 |
+   | `STORAGE_DIR` / `BACKUP_DIR` / `LOG_DIR` | 사진·백업·로그 저장 경로 | 기본값 `./data/storage`, `./data/backups`, `./data/logs` |
+   | `DISPLAY_DEVICE_TOKEN` | 초기 전광판 인증 토큰 | 초기 부트스트랩용 임의 문자열 (운영 중 `/admin`에서 재발급 가능) |
+   | `SMTP_HOST` | SMTP 메일 서버 | Gmail 기준 `smtp.gmail.com` |
+   | `SMTP_PORT` | SMTP 포트 | TLS 기준 `587` |
+   | `SMTP_USER` | 발신용 Gmail 계정 이메일 | 예: `yourclub@gmail.com` |
+   | `SMTP_PASSWORD` | Gmail 16자리 앱 비밀번호 | [Google 계정 보안](https://myaccount.google.com/security)에서 **2단계 인증** 활성화 후 [앱 비밀번호](https://myaccount.google.com/apppasswords)에서 16자리 발급 (공백 없이 입력) |
+   | `SMTP_FROM_NAME` | 메일 발신자 표시 이름 | 예: `코드온 포토부스` |
+3. **Gmail SMTP 설정 상세 순서 (1:1 문의 메일 알림용)**:
+   - Gmail은 일반 로그인 비밀번호로 SMTP 발송이 차단되므로 반드시 **앱 비밀번호**를 사용해야 합니다.
+   - ① 발신에 사용할 Google 계정에서 **2단계 인증** 켜기 (`https://myaccount.google.com/security`)
+   - ② **앱 비밀번호** 페이지(`https://myaccount.google.com/apppasswords`)에서 앱 이름(예: `코드온 포토부스`) 입력 후 생성 → 표시되는 **16자리 비밀번호** 복사
+   - ③ `backend/.env`에 아래 항목 입력:
+     ```env
+     SMTP_HOST=smtp.gmail.com
+     SMTP_PORT=587
+     SMTP_USER=yourclub@gmail.com
+     SMTP_PASSWORD=abcdefghijklmnop
+     SMTP_FROM_NAME=코드온 포토부스
+     ```
+   - ④ `/admin` → **문의 내역** → **이메일 · 알림 설정**에서 관리자 알림을 받을 이메일(`알림 이메일 1` 필수, 최대 2개)과 메일 제목·본문 양식을 확인/저장합니다.
+4. `.env` 수정 후에는 반드시 서버를 재시작해야 반영됩니다:
+   ```bash
+   cd /home/ubuntu/codeon-photobooth && ./restart.sh
+   ```
+
 #### `print-agent-dist.zip` 실행 및 SmartScreen 통과
 1. Canon SELPHY CP1500 공식 Windows 드라이버 설치 후 GitHub **Releases**에서 `print-agent-dist.zip` 압축 해제 (`self-contained\CodeonPrintAgent.exe` 실행).
 2. 처음 실행 시 코드 서명이 없어 **"Windows의 PC 보호"** 창이 뜨면 **`추가 정보`** → **`실행`**을 클릭합니다:
@@ -379,7 +421,7 @@ flowchart LR
 - **비밀번호 변경/재설정**: `cd backend && python -m app.cli create-admin --username admin --role super_admin` (기존 계정 비밀번호 즉시 덮어씀, 최소 8자)
 - **트러블슈팅**:
   - **`500` 오류**: `sudo journalctl -u codeon-photobooth.service -n 100 --no-pager`, `data/logs/`, `/admin` → 시스템·운영 → 오류 로그 확인
-  - **`502` / `413` 오류**: `/var/log/nginx/error.log` 확인 (`8010` 백엔드 다운 시 `./restart.sh`, 업로드 `15M` 초과 확인)
+  - **`502` / `413` 오류**: `/var/log/nginx/error.log` 확인 (`8010` 백엔드 다운 시 `./restart.sh`, 업로드 `35M` 초과 확인)
   - **프린터 대기열에만 쌓이고 출력 안 될 때**: Windows 프린터 대기열 전체 취소 + 프린터 전원/Spooler 재시작, 드라이버/`Postcard` 확인, 필요 시 예비 PC로 `print-agent-dist.zip` 이동 연결
   - **카메라 차단**: `https://` 또는 `http://localhost` 접속 여부 및 브라우저 카메라 권한 확인
 - **2026 발표회 실운영 장애/회고 상세 분석**: [`docs/POST_EVENT_NOTES.md`](docs/POST_EVENT_NOTES.md) 참고
@@ -387,3 +429,25 @@ flowchart LR
 ### 8. 상세 문서 목록 (`docs/`)
 - [`docs/POST_EVENT_NOTES.md`](docs/POST_EVENT_NOTES.md): 2026 동아리 발표회 실운영 중 발생한 인쇄 대기열·매수·버벅임 문제 원인 분석 (EN/KO)
 - [`docs/OPERATION_MANUAL.md`](docs/OPERATION_MANUAL.md) · [`docs/UBUNTU_DEPLOY_GUIDE.md`](docs/UBUNTU_DEPLOY_GUIDE.md) · [`docs/HARDWARE_TEST_CHECKLIST.md`](docs/HARDWARE_TEST_CHECKLIST.md) · [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md) · [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md)
+
+### 9. 최근 주요 업데이트 및 수정 내역 (코드 검증 완료)
+
+1. **1:1 문의 시스템 (`/inquiry`) 및 관리자 `문의 내역` 개편**
+   - [`InquiryPage.tsx`](frontend/src/pages/InquiryPage.tsx), [`EmailSplitInput.tsx`](frontend/src/components/ui/EmailSplitInput.tsx): 분리형 이메일 입력(`아이디 @ 도메인 + 선택 드롭다운`), 첨부파일(이미지·문서 최대 3개, 각 10MB 이하), 다른 기기에서 내 문의 조회, 추가 문의 남기기 및 `문의 보내기` 버튼 여백 개선.
+   - [`InquiriesTab.tsx`](frontend/src/components/admin/InquiriesTab.tsx), [`AdminPage.tsx`](frontend/src/pages/AdminPage.tsx), [`inquiry.py`](backend/app/api/inquiry.py): 사이드바 **`문의 내역`** 탭 및 우측 답변 대기 개수 상시 배지 추가, **촬영 · 수령 관리**와 동일한 2단 검색/상세 레이아웃 적용, `종료` 상태 제거 후 `답변 대기` / `답변 완료` 2단계 + 전체/대기/완료 건수 실시간 카운팅.
+   - **`이메일 · 알림 설정` 모달**: 관리자 알림 수신 이메일(최대 2개, `알림 이메일 1` 필수)과 관리자 알림/학생 답변 알림 메일 제목·본문 양식 편집, 클릭 가능한 한글 변수 버튼, 실시간 미리보기, `기본값 복원` 기능 제공.
+   - [`email_service.py`](backend/app/services/email_service.py), [`settings_service.py`](backend/app/services/settings_service.py): 학생 답변 메일 본문 상세화 및 설정 템플릿 기반 발송.
+2. **필수 입력(`*`) 표시 전 페이지 통일**
+   - [`InquiryPage.tsx`](frontend/src/pages/InquiryPage.tsx), [`SharePage.tsx`](frontend/src/pages/SharePage.tsx), [`KioskPage.tsx`](frontend/src/pages/KioskPage.tsx): `/admin` 외 모든 사용자 페이지 입력 폼(문의 작성, 다른 기기 문의 조회, 추가 문의, `/share` 수령인 조회, 키오스크 촬영 코드·대표 수령인·개인정보 동의)에 빨간 `*` 표시 및 `* 표시는 필수 입력 항목입니다.` 안내 적용.
+3. **서버 자동 상태 점검 및 대시보드 미해결 오류 확장**
+   - [`audit_service.py`](backend/app/services/audit_service.py), [`email_service.py`](backend/app/services/email_service.py), [`main.py`](backend/app/main.py), [`DashboardTab.tsx`](frontend/src/components/admin/DashboardTab.tsx):
+     - 기존 시스템·프린터·인화 오류 외에 **인화지·카트리지 부족(`PAPER_LOW`, `CARTRIDGE_LOW`)**, **키오스크(`/photo`)·전광판(`/display`) 연결 끊김(`KIOSK_OFFLINE`, `DISPLAY_OFFLINE`)**, **Print Agent 미등록(`AGENT_MISSING`)**, **관리자 알림 이메일 미설정(`ADMIN_NOTIFY_EMAIL_MISSING`)**, **`.env` 개별 항목 미설정(`ENV_*`)**, **SMTP 발송 실패(`SMTP_SEND_FAILED`)**, **`/share`·`/inquiry`·`/admin` 웹 요청 오류(`HTTP_4xx`/`HTTP_5xx`)** 까지 대시보드 미해결 오류에 자동 반영되며, 상태가 정상으로 돌아오면 서버가 자동으로 해결 처리.
+4. **브랜드명·브라우저 탭 제목 · 설정 저장 확인 및 관리자 UI 정리**
+   - [`SystemOpsTab.tsx`](frontend/src/components/admin/SystemOpsTab.tsx), [`AdminPage.tsx`](frontend/src/pages/AdminPage.tsx), [`kiosk.py`](backend/app/api/kiosk.py), [`share.py`](backend/app/api/share.py), [`admin_ops.py`](backend/app/api/admin_ops.py):
+     - `브라우저 탭 제목`(`site_tab_title`), `상단 영문 브랜드명`(`brand_en_name`), `상단 브랜드 제목`(`brand_ko_title`, `학교명+동아리명 자동` 체크박스 포함)을 설정에서 변경 가능하며 `/`, `/share`, `/inquiry`, `/display`, `/admin` 전체에 적용.
+     - `기본 촬영 화면 방향` 라벨 정리 및 `기기 자동` 옵션 제거(`세로 (2:3)` / `가로 (3:2)`).
+     - 주요 설정 수정 후 미저장 상태에서 다른 탭/메뉴 이동 시 **`변경 사항 저장 확인` 모달(`취소` / `저장`)** 및 브라우저 이탈 경고 추가.
+     - Print Agent에서 미사용하던 `인화 여백 보정 X/Y (mm)` 제거 및 `/share 문의·소통 창구 설정`, 웹 `이메일 (Gmail SMTP)` 설정 카드 제거(`.env` 전용 관리로 일원화).
+   - [`InventoryTab.tsx`](frontend/src/components/admin/InventoryTab.tsx), [`admin_ops.py`](backend/app/api/admin_ops.py): `초기 수량 설정` 입력칸·버튼 크기 확대, `불량 및 폐기 기록`·`사용량 & 잉크 카트리지` 카드 상하 정렬, 하단 **`인화 · 불량 · 재고 변동 이력 (최근 200건)`** 필터(`전체`/`인화 차감`/`불량/폐기`/`입고·조정`/`카트리지`) 및 한글 배지 적용.
+5. **Windows Print Agent 인화 대기·용지 보충 처리 개선**
+   - [`MainForm.cs`](print-agent/CodeonPrintAgent/MainForm.cs), [`PrinterService.cs`](print-agent/CodeonPrintAgent/PrinterService.cs): 인화 중 용지/카트리지 부족(`PAPEROUT`, `USER_INTERVENTION` 등) 시 최대 30분(`1800초`) 대기하며 보충 안내(`onWaitingNotice`)를 서버로 실시간 보고하도록 개선 *(새 `.exe` 반영 시 `dotnet publish` 재빌드 필요)*.

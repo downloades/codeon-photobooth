@@ -4,6 +4,7 @@ import { apiFetch, ApiError } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
 import { AdminUser } from "./AdminTypes";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../../utils/modalBackdrop";
 
 interface AgentInfo {
   id: number;
@@ -120,7 +121,7 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
       if (qRes.poll_ms) setPollMs(Math.max(800, qRes.poll_ms));
       setPendingOrders(qRes.total_pending_orders ?? 0);
       setPendingSheets(qRes.total_pending_sheets ?? 0);
-      setWarnThreshold(qRes.pending_sheets_warning_threshold ?? 30);
+      setWarnThreshold(qRes.pending_sheets_warning_threshold ?? 5);
       setOrders(qRes.orders);
       setLastUpdated(new Date());
       if (isManual) toast("인화 대기열을 새로고침했습니다.", "success");
@@ -527,9 +528,8 @@ export default function PrintQueueTab({ admin }: { admin: AdminUser }) {
       {/* QA-02 Unified Confirmation Modal */}
       {confirmModal && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmModal(null);
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setConfirmModal(null))}
           className="fixed inset-0 !mt-0 bg-black/50 flex items-center justify-center p-4 z-50"
         >
           <form onSubmit={submitConfirmModal} className="w-full max-w-md bg-white rounded-xl border border-stone-200 p-6 space-y-4">

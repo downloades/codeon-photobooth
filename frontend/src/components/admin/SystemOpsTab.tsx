@@ -1,21 +1,46 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, CheckCircle2, Download, Plus, RefreshCw, ShieldAlert, Trash2, Upload, X } from "lucide-react";
 import { apiFetch, ApiError, emitDbResetState } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
 import PasswordInput from "../ui/PasswordInput";
 import { AdminUser } from "./AdminTypes";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../../utils/modalBackdrop";
 
 export function FramesSubTab({ admin }: { admin: AdminUser }) {
-  const { toast, webConfirm, webPrompt, withLoading } = useFeedback();
+  const { toast, webAlert, webConfirm, webPrompt, withLoading } = useFeedback();
   const [frames, setFrames] = useState<{ id: number; name: string; slug: string; is_active: boolean; sort_order: number; thumb_url: string | null; slots: { x: number; y: number; w: number; h: number }[] }[]>([]);
   const [name, setName] = useState("");
   const [bgFile, setBgFile] = useState<File | null>(null);
   const [ovFile, setOvFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [previewFrameId, setPreviewFrameId] = useState<number | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [editFrame, setEditFrame] = useState<{ id: number; name: string; sort_order: number; slots: { x: number; y: number; w: number; h: number }[] } | null>(null);
+
+  const checkFrameImageSize = useCallback(
+    (file: File | null, label: string) => {
+      if (!file) return;
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(objUrl);
+        if (img.naturalWidth !== 1200 || img.naturalHeight !== 1800) {
+          void webAlert(
+            `선택한 ${label} 크기(${img.naturalWidth}×${img.naturalHeight})가 권장 규격(1200×1800)과 다릅니다.\n프레임 비율이나 4컷 영역이 맞지 않을 수 있습니다.`,
+            "프레임 크기 안내",
+          );
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+      };
+      img.src = objUrl;
+    },
+    [webAlert],
+  );
 
   const load = useCallback(async () => {
     setFrames(await apiFetch("/api/admin/frames"));
@@ -52,6 +77,7 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
         setBgFile(null);
         setOvFile(null);
         setFileInputKey((k) => k + 1);
+        setShowCreateModal(false);
         setPreviewFrameId(created.id);
         await load();
       });
@@ -106,27 +132,23 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
-        title="프레임 관리"
-        description="키오스크에 표시되는 2×2 네컷 프레임을 등록하고 배경·오버레이·사진 영역 좌표를 관리합니다."
-        lastUpdated={lastUpdated}
-        intervalLabel="2초"
-      />
-
-      {previewFrameId && (
-        <div className="bg-white border border-stone-300 rounded-xl p-4 flex flex-wrap items-center gap-4">
-          <img
-            src={`/api/admin/frames/${previewFrameId}/preview-sample?ts=${Date.now()}`}
-            alt="예시 4컷 미리보기"
-            className="w-40 aspect-[2/3] rounded border border-stone-200 object-cover"
-          />
-          <div className="space-y-2 text-sm">
-            <div className="font-bold">예시 사진 4장 합성 미리보기</div>
-            <p className="text-xs text-stone-500">업로드·수정한 배경/오버레이 PNG와 4컷 좌표가 정상 적용되었는지 확인하세요.</p>
-            <button onClick={() => setPreviewFrameId(null)} className="px-3 py-1 border border-stone-300 rounded text-xs">닫기</button>
-          </div>
-        </div>
-      )}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <AdminSectionHeader
+          title="프레임 관리"
+          description="키오스크에 표시되는 2×2 네컷 프레임을 등록하고 배경·오버레이·사진 영역 좌표를 관리합니다."
+          lastUpdated={lastUpdated}
+          intervalLabel="2초"
+        />
+        {admin.role === "super_admin" && (
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="px-4 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 flex items-center gap-1.5 shrink-0"
+          >
+            <Plus className="w-4 h-4" /> 새 프레임 추가
+          </button>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {frames.map((f) => (
@@ -147,10 +169,10 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
               )}
             </div>
             <div className="flex gap-2 text-xs">
-              <button onClick={() => setPreviewFrameId(f.id)} className="flex-1 py-1.5 border border-stone-300 rounded">예시 미리보기</button>
+              <button onClick={() => setPreviewFrameId(f.id)} className="flex-1 py-1.5 border border-stone-300 rounded hover:bg-stone-50">예시 미리보기</button>
               {admin.role === "super_admin" && (
                 <>
-                  <button onClick={() => setEditFrame({ id: f.id, name: f.name, sort_order: f.sort_order, slots: f.slots })} className="flex-1 py-1.5 border border-stone-300 rounded">
+                  <button onClick={() => setEditFrame({ id: f.id, name: f.name, sort_order: f.sort_order, slots: f.slots })} className="flex-1 py-1.5 border border-stone-300 rounded hover:bg-stone-50">
                     영역 편집
                   </button>
                   <button onClick={() => handleDeleteFrame(f.id, f.name)} className="px-2 py-1.5 border border-red-200 text-red-600 rounded hover:bg-red-50" title="프레임 삭제">
@@ -163,88 +185,183 @@ export function FramesSubTab({ admin }: { admin: AdminUser }) {
         ))}
       </div>
 
-      {editFrame && (
-        <form onSubmit={handleSaveSlots} className="bg-white border border-stone-300 rounded-xl p-5 space-y-3 text-xs">
-          <h3 className="font-bold text-sm">프레임 영역(X/Y/W/H) 및 순서 편집</h3>
-          <div className="flex gap-3">
-            <input type="text" value={editFrame.name} onChange={(e) => setEditFrame({ ...editFrame, name: e.target.value })} className="px-2.5 py-1.5 border border-stone-300 rounded" />
-            <input type="number" min={0} value={editFrame.sort_order} onChange={(e) => setEditFrame({ ...editFrame, sort_order: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} className="w-24 px-2.5 py-1.5 border border-stone-300 rounded" />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {editFrame.slots.map((s, idx) => (
-              <div key={idx} className="flex items-center gap-1.5 p-2 bg-stone-50 rounded">
-                <span className="font-bold w-10">{idx + 1}컷</span>
-                {(["x", "y", "w", "h"] as const).map((k) => {
-                  const minSlotVal = k === "w" || k === "h" ? 1 : 0;
-                  return (
-                  <label key={k} className="flex items-center gap-1">
-                    {k.toUpperCase()}
-                    <input
-                      type="number"
-                      min={minSlotVal}
-                      value={s[k]}
-                      onChange={(e) => {
-                        const next = [...editFrame.slots];
-                        next[idx] = { ...next[idx], [k]: Math.max(minSlotVal, Math.floor(Number(e.target.value) || minSlotVal)) };
-                        setEditFrame({ ...editFrame, slots: next });
-                      }}
-                      className="w-16 px-1.5 py-1 border border-stone-300 rounded bg-white"
-                    />
-                  </label>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setEditFrame(null)} className="px-3 py-1.5 border border-stone-300 rounded">취소</button>
-            <button type="button" onClick={handleAutoDetectSlots} className="px-3 py-1.5 border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded font-semibold">
-              영역 자동 맞추기
+      {previewFrameId && createPortal(
+        <div
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setPreviewFrameId(null))}
+          className="fixed inset-0 w-screen h-dvh z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="my-auto w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base">예시 사진 4장 합성 미리보기</h3>
+              <button type="button" onClick={() => setPreviewFrameId(null)} className="text-stone-400 hover:text-stone-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex justify-center bg-stone-100 rounded-lg p-3">
+              <img
+                src={`/api/admin/frames/${previewFrameId}/preview-sample?ts=${Date.now()}`}
+                alt="예시 4컷 미리보기"
+                className="w-60 aspect-[2/3] rounded border border-stone-200 object-cover bg-white"
+              />
+            </div>
+            <p className="text-xs text-stone-500">업로드·수정한 배경/오버레이 PNG와 4컷 좌표가 정상 적용되었는지 확인하세요.</p>
+            <button type="button" onClick={() => setPreviewFrameId(null)} className="w-full py-2 bg-stone-900 text-white rounded-lg text-sm font-semibold hover:bg-stone-800">
+              닫기
             </button>
-            <button type="submit" className="px-3 py-1.5 bg-stone-900 text-white rounded font-semibold">저장 및 미리보기</button>
-            {(() => {
-              const curActive = frames.find((fr) => fr.id === editFrame.id)?.is_active ?? true;
-              return (
-                <div className="flex items-center gap-1.5 ml-0 sm:ml-4">
-                  <button
-                    type="button"
-                    disabled={curActive}
-                    onClick={() => toggleActive(editFrame.id, false)}
-                    className="px-3 py-1.5 rounded font-semibold border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    활성
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!curActive}
-                    onClick={() => toggleActive(editFrame.id, true)}
-                    className="px-3 py-1.5 rounded font-semibold border border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    비활성
-                  </button>
-                </div>
-              );
-            })()}
           </div>
-        </form>
+        </div>,
+        document.body,
       )}
 
-      {admin.role === "super_admin" && (
-        <form onSubmit={handleCreate} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
-          <div>
-            <h3 className="font-bold text-sm flex items-center gap-1.5"><Upload className="w-4 h-4" /> 새 프레임 추가 (1200×1800 PNG)</h3>
-            <p className="text-xs text-stone-500 mt-1">
-              · <strong>배경 PNG</strong>: 사진 4장 <strong>뒤(맨 아래)</strong>에 깔리는 바탕 이미지 (테두리/배경색) ·{" "}
-              <strong>오버레이 PNG</strong>: 사진 4장 <strong>위(맨 앞)</strong>에 겹쳐지는 투명 PNG (로고·날짜·스티커 등, 선택사항)
+      {editFrame && createPortal(
+        <div
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setEditFrame(null))}
+          className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <form onSubmit={handleSaveSlots} className="my-auto w-full max-w-2xl bg-white border border-stone-200 rounded-xl p-6 space-y-4 text-xs shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base">프레임 영역(X/Y/W/H) 및 순서 편집</h3>
+              <button type="button" onClick={() => setEditFrame(null)} className="text-stone-400 hover:text-stone-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <label className="flex-1 min-w-[180px] space-y-1">
+                <span className="font-semibold text-stone-600">프레임 이름</span>
+                <input type="text" value={editFrame.name} onChange={(e) => setEditFrame({ ...editFrame, name: e.target.value })} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+              </label>
+              <label className="w-28 space-y-1">
+                <span className="font-semibold text-stone-600">표시 순서</span>
+                <input type="number" min={0} value={editFrame.sort_order} onChange={(e) => setEditFrame({ ...editFrame, sort_order: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {editFrame.slots.map((s, idx) => (
+                <div key={idx} className="flex flex-wrap items-center gap-1.5 p-2.5 bg-stone-50 border border-stone-200 rounded-lg">
+                  <span className="font-bold w-9">{idx + 1}컷</span>
+                  {(["x", "y", "w", "h"] as const).map((k) => {
+                    const minSlotVal = k === "w" || k === "h" ? 1 : 0;
+                    return (
+                    <label key={k} className="flex items-center gap-1">
+                      {k.toUpperCase()}
+                      <input
+                        type="number"
+                        min={minSlotVal}
+                        value={s[k]}
+                        onChange={(e) => {
+                          const next = [...editFrame.slots];
+                          next[idx] = { ...next[idx], [k]: Math.max(minSlotVal, Math.floor(Number(e.target.value) || minSlotVal)) };
+                          setEditFrame({ ...editFrame, slots: next });
+                        }}
+                        className="w-16 px-1.5 py-1 border border-stone-300 rounded bg-white"
+                      />
+                    </label>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handleAutoDetectSlots} className="px-3 py-2 border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg font-semibold">
+                  영역 자동 맞추기
+                </button>
+                {(() => {
+                  const curActive = frames.find((fr) => fr.id === editFrame.id)?.is_active ?? true;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={curActive}
+                        onClick={() => toggleActive(editFrame.id, false)}
+                        className="px-3 py-2 rounded-lg font-semibold border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        활성
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!curActive}
+                        onClick={() => toggleActive(editFrame.id, true)}
+                        className="px-3 py-2 rounded-lg font-semibold border border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        비활성
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setEditFrame(null)} className="px-3.5 py-2 border border-stone-300 rounded-lg hover:bg-stone-50">취소</button>
+                <button type="submit" className="px-4 py-2 bg-stone-900 text-white rounded-lg font-semibold hover:bg-stone-800">저장 및 미리보기</button>
+              </div>
+            </div>
+          </form>
+        </div>,
+        document.body,
+      )}
+
+      {showCreateModal && admin.role === "super_admin" && createPortal(
+        <div
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setShowCreateModal(false))}
+          className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <form onSubmit={handleCreate} className="my-auto w-full max-w-lg bg-white border border-stone-200 rounded-xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base flex items-center gap-1.5"><Upload className="w-4 h-4" /> 새 프레임 추가 (1200×1800 PNG)</h3>
+              <button type="button" onClick={() => setShowCreateModal(false)} className="text-stone-400 hover:text-stone-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-500 leading-relaxed">
+              · <strong>배경 PNG</strong>: 사진 4장 <strong>뒤(맨 아래)</strong>에 깔리는 바탕 이미지 (테두리/배경색)<br />
+              · <strong>오버레이 PNG</strong>: 사진 4장 <strong>위(맨 앞)</strong>에 겹쳐지는 투명 PNG (로고·날짜·스티커 등, 선택사항)
             </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm" key={fileInputKey}>
-            <input type="text" required placeholder="프레임 이름" value={name} onChange={(e) => setName(e.target.value)} className="px-3 py-2 border border-stone-300 rounded-lg" />
-            <label className="text-xs">배경 PNG <input type="file" accept="image/png" onChange={(e) => setBgFile(e.target.files?.[0] || null)} className="mt-1 block w-full" /></label>
-            <label className="text-xs">오버레이 PNG <input type="file" accept="image/png" onChange={(e) => setOvFile(e.target.files?.[0] || null)} className="mt-1 block w-full" /></label>
-          </div>
-          <button type="submit" className="px-4 py-2 bg-stone-900 text-white rounded-lg text-sm font-semibold">프레임 등록</button>
-        </form>
+            <div className="space-y-3 text-sm" key={fileInputKey}>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-stone-600">프레임 이름</span>
+                <input type="text" required placeholder="예: 2026 축제 프레임" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 border border-stone-300 rounded-lg" />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="font-semibold text-stone-600">배경 PNG (필수)</span>
+                <input
+                  type="file"
+                  accept="image/png"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    setBgFile(f);
+                    checkFrameImageSize(f, "배경 PNG");
+                  }}
+                  className="block w-full text-xs"
+                />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="font-semibold text-stone-600">오버레이 PNG (선택)</span>
+                <input
+                  type="file"
+                  accept="image/png"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    setOvFile(f);
+                    checkFrameImageSize(f, "오버레이 PNG");
+                  }}
+                  className="block w-full text-xs"
+                />
+              </label>
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button type="button" onClick={() => setShowCreateModal(false)} className="flex-1 py-2 border border-stone-300 rounded-lg text-sm font-semibold hover:bg-stone-50">
+                취소
+              </button>
+              <button type="submit" className="flex-1 py-2 bg-stone-900 text-white rounded-lg text-sm font-semibold hover:bg-stone-800">
+                프레임 등록
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -519,9 +636,19 @@ export function EquipmentAndErrorsSubTab({ mode }: { mode: "equipment" | "errors
   );
 }
 
-export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
+export function SettingsAndStatsSubTab({
+  admin,
+  onDirtyChange,
+  registerSaveHandler,
+}: {
+  admin: AdminUser;
+  onDirtyChange?: (dirty: boolean) => void;
+  registerSaveHandler?: (fn: (() => Promise<boolean>) | null) => void;
+}) {
   const { toast, webConfirm, webPrompt } = useFeedback();
   const [settings, setSettings] = useState<Record<string, unknown> | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+  const [useAutoBrandTitle, setUseAutoBrandTitle] = useState<boolean>(true);
   const [stats, setStats] = useState<Record<string, unknown> | null>(null);
   const [includeTestStats, setIncludeTestStats] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -531,8 +658,19 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
   const [edgeVoices, setEdgeVoices] = useState<{ id: string; name: string }[]>([]);
   const [previewPlaying, setPreviewPlaying] = useState(false);
 
+  const makeSnapshot = useCallback((obj: Record<string, unknown> | null) => {
+    if (!obj) return null;
+    const copy = { ...obj };
+    delete copy.display_device_token;
+    return JSON.stringify(copy);
+  }, []);
+
   useEffect(() => {
-    apiFetch<Record<string, unknown>>("/api/admin/settings").then(setSettings);
+    apiFetch<Record<string, unknown>>("/api/admin/settings").then((data) => {
+      setSettings(data);
+      setSavedSnapshot(makeSnapshot(data));
+      setUseAutoBrandTitle(!String(data.brand_ko_title ?? "").trim());
+    });
     apiFetch<{ voices: { id: string; name: string }[] }>("/api/admin/display/voices")
       .then((res) => setEdgeVoices(res.voices || []))
       .catch(() => {});
@@ -584,16 +722,60 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
     }
   };
 
-  const handleSave = async () => {
-    if (!settings) return;
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!settings) return false;
+    if (!String(settings.club_name ?? "").trim()) {
+      toast("동아리명은 필수 입력 항목입니다.", "error");
+      return false;
+    }
+    if (!String(settings.event_name ?? "").trim()) {
+      toast("행사명은 필수 입력 항목입니다.", "error");
+      return false;
+    }
+    if (!String(settings.event_date ?? "").trim()) {
+      toast("행사 날짜는 필수 입력 항목입니다.", "error");
+      return false;
+    }
+    const shotCount = Number(settings.capture_shot_count ?? 4);
+    if (!Number.isFinite(shotCount) || shotCount < 4 || shotCount % 4 !== 0) {
+      toast("촬영 시도 횟수는 4컷 프레임에 맞춰 4의 배수(4, 8, 12...)로 입력해야 저장됩니다.", "error");
+      return false;
+    }
     try {
       const saved = await apiFetch<Record<string, unknown>>("/api/admin/settings", { method: "PUT", body: JSON.stringify(settings) });
       setSettings(saved);
+      setSavedSnapshot(makeSnapshot(saved));
       toast("설정이 저장되었습니다.", "success");
+      return true;
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "설정 저장 실패", "error");
+      return false;
     }
-  };
+  }, [settings, toast, makeSnapshot]);
+
+  const isDirty = Boolean(settings && savedSnapshot !== null && makeSnapshot(settings) !== savedSnapshot);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    registerSaveHandler?.(handleSave);
+    return () => {
+      registerSaveHandler?.(null);
+      onDirtyChange?.(false);
+    };
+  }, [handleSave, registerSaveHandler, onDirtyChange]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
 
   const handleResetSettings = async () => {
     if (!(await webConfirm("시스템 주요 설정을 기본값으로 초기화할까요?\n(전광판 인증 토큰은 유지됩니다)", "설정 기본값 초기화"))) return;
@@ -603,6 +785,8 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
       await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
       const reset = await apiFetch<Record<string, unknown>>("/api/admin/settings/reset", { method: "POST" });
       setSettings(reset);
+      setSavedSnapshot(makeSnapshot(reset));
+      setUseAutoBrandTitle(!String(reset.brand_ko_title ?? "").trim());
       toast("설정이 기본값으로 초기화되었습니다.", "success");
     } catch (err) {
       toast(err instanceof ApiError ? err.detail : "설정 초기화 실패", "error");
@@ -677,8 +861,13 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
 
       {settings && admin.role === "super_admin" && (
         <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-sm">시스템 주요 설정</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h3 className="font-bold text-sm">시스템 주요 설정</h3>
+              <span className="text-xs text-stone-500">
+                (<span className="text-red-500 font-semibold">*</span> 표시는 필수 입력 항목입니다)
+              </span>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button onClick={handleResetSettings} className="px-3 py-1.5 border border-stone-300 rounded-lg text-xs font-semibold hover:bg-stone-50">
                 기본값 초기화
@@ -692,30 +881,93 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {(
               [
-                ["event_name", "행사명", "text", undefined],
-                ["school_name", "학교명", "text", undefined],
-                ["club_name", "동아리명", "text", undefined],
-                ["countdown_seconds", "카운트다운(초)", "number", 1],
-                ["shot_interval_seconds", "다음 컷 자동 전환 대기(초, 1컷→2컷)", "number", 0],
-                ["capture_shot_count", "촬영 시도 횟수 (컷 수)", "number", 4],
-                ["max_retakes", "재촬영 허용 횟수 (0=미사용)", "number", 0],
-                ["max_print_copies", "최대 인화 매수", "number", 1],
-                ["pending_sheets_warning_threshold", "대기 매수 경고 기준(매)", "number", 1],
-                ["cost_per_sheet", "장당 인화 단가(원)", "number", 0],
-                ["retention_days", "개인정보 보관일수", "number", 1],
-                ["reauth_ttl_seconds", "재인증 유효시간(초)", "number", 1],
-                ["auto_return_seconds", "완료 후 자동 복귀(초)", "number", 1],
-                ["idle_timeout_seconds", "키오스크 무응답 자동 복귀(초, 0=미사용)", "number", 0],
-                ["display_callout_seconds", "전광판 완료 알림 유지(초)", "number", 1],
-                ["display_ready_keep_minutes", "전광판 완료 번호 유지(분, 0=무제한)", "number", 0],
-              ] as [string, string, "text" | "number", number | undefined][]
-            ).map(([key, label, type, minVal]) => (
+                ["school_name", "학교명", "text", undefined, false],
+                ["club_name", "동아리명", "text", undefined, true],
+                ["event_name", "행사명", "text", undefined, true],
+                ["site_tab_title", "브라우저 탭 제목", "text", undefined, true],
+                ["brand_en_name", "상단 영문 브랜드명", "text", undefined, true],
+                ["brand_ko_title", "상단 브랜드 제목", "text", undefined, false],
+                ["event_date", "행사 날짜 (예: 2026-12-24)", "date", undefined, true],
+                ["countdown_seconds", "카운트다운(초)", "number", 1, true],
+                ["shot_interval_seconds", "다음 컷 자동 전환 대기(초, 1컷→2컷)", "number", 0, true],
+                ["capture_shot_count", "촬영 시도 횟수 (4의 배수)", "number", 4, true],
+                ["max_retakes", "재촬영 허용 횟수 (0=미사용)", "number", 0, true],
+                ["default_print_copies", "기본 인화 매수", "number", 1, true],
+                ["max_print_copies", "최대 인화 매수", "number", 1, true],
+                ["pending_sheets_warning_threshold", "대기 매수 경고 기준(매)", "number", 1, true],
+                ["cost_per_sheet", "장당 인화 단가(원)", "number", 0, true],
+                ["retention_days", "개인정보 보관일수", "number", 1, true],
+                ["reauth_ttl_seconds", "재인증 유효시간(초)", "number", 1, true],
+                ["auto_return_seconds", "완료 후 자동 복귀(초)", "number", 1, true],
+                ["idle_timeout_seconds", "키오스크 무응답 자동 복귀(초, 0=미사용)", "number", 0, true],
+                ["display_callout_seconds", "전광판 완료 알림 유지(초)", "number", 1, true],
+                ["display_ready_keep_minutes", "전광판 완료 번호 유지(분, 0=무제한)", "number", 0, true],
+              ] as [string, string, "text" | "number" | "date", number | undefined, boolean][]
+            ).map(([key, label, type, minVal, isRequired]) => {
+              const rawVal = String(settings[key] ?? "");
+              const isEmptyReq = isRequired && type !== "number" && rawVal.trim() === "";
+              const isShotInvalid =
+                key === "capture_shot_count" && (Number(settings[key] ?? 4) < 4 || Number(settings[key] ?? 4) % 4 !== 0);
+              if (key === "brand_ko_title") {
+                const schoolPart = String(settings.school_name ?? "").trim();
+                const clubPart = String(settings.club_name ?? "").trim() || "코드온";
+                const autoPreview = `${schoolPart ? `${schoolPart} ` : ""}${clubPart} 포토부스`;
+                return (
+                  <div key={key} className="block space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-stone-600">{label}</span>
+                      <label className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-600 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={useAutoBrandTitle}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setUseAutoBrandTitle(checked);
+                            setSettings((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    brand_ko_title: checked ? "" : String(prev.brand_ko_title ?? "").trim() || autoPreview,
+                                  }
+                                : prev,
+                            );
+                          }}
+                          className="accent-stone-900"
+                        />
+                        <span>학교명+동아리명 자동</span>
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      disabled={useAutoBrandTitle}
+                      value={useAutoBrandTitle ? autoPreview : rawVal}
+                      onChange={(e) =>
+                        setSettings((prev) => (prev ? { ...prev, brand_ko_title: e.target.value } : prev))
+                      }
+                      placeholder={autoPreview}
+                      className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                        useAutoBrandTitle
+                          ? "bg-stone-100 text-stone-500 border-stone-200 cursor-not-allowed"
+                          : "bg-white border-stone-300"
+                      }`}
+                    />
+                    <p className="text-[11px] text-stone-500 leading-snug">
+                      모든 페이지 왼쪽 위 로고 옆 두 번째 줄에 표시됩니다. (자동 사용 시 학교명 + 동아리명 + 포토부스 표시)
+                    </p>
+                  </div>
+                );
+              }
+              return (
               <label key={key} className="block space-y-1">
-                <span className="font-semibold text-stone-600">{label}</span>
+                <span className="font-semibold text-stone-600">
+                  {label}
+                  {isRequired && <span className="text-red-500 ml-0.5">*</span>}
+                </span>
                 <input
                   type={type}
                   min={minVal}
-                  value={String(settings[key] ?? "")}
+                  step={key === "capture_shot_count" ? 4 : undefined}
+                  value={rawVal}
                   onChange={(e) => {
                     if (type === "number") {
                       const raw = e.target.value;
@@ -729,10 +981,21 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                       setSettings((prev) => (prev ? { ...prev, [key]: e.target.value } : prev));
                     }
                   }}
-                  className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                  className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                    isEmptyReq || isShotInvalid ? "border-red-400 focus:outline-none focus:border-red-500" : "border-stone-300"
+                  }`}
                 />
+                {key === "capture_shot_count" && (
+                  <p className={`text-[11px] ${isShotInvalid ? "text-red-600 font-semibold" : "text-stone-500"}`}>
+                    4컷 프레임에 맞춰 4의 배수(4, 8, 12...)로 입력해 주세요. (미준수 시 저장 불가)
+                  </p>
+                )}
+                {isEmptyReq && (
+                  <p className="text-[11px] text-red-600 font-semibold">필수 입력 항목입니다.</p>
+                )}
               </label>
-            ))}
+              );
+            })}
             <label className="block space-y-1">
               <span className="font-semibold text-stone-600">행사 자동 마감 시각 (비우면 미사용)</span>
               <input
@@ -753,6 +1016,87 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                 <option value="paused">일시정지</option>
               </select>
             </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">기본 촬영 화면 방향</span>
+              <select
+                value={settings.capture_orientation === "landscape" ? "landscape" : "portrait"}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, capture_orientation: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white"
+              >
+                <option value="portrait">세로 (2:3)</option>
+                <option value="landscape">가로 (3:2)</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">기본 카메라 방향</span>
+              <select
+                value={String(settings.default_camera_facing ?? "user")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, default_camera_facing: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white"
+              >
+                <option value="user">전면 카메라 (셀피)</option>
+                <option value="environment">후면 카메라</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">인화 출력 방향</span>
+              <select
+                value={String(settings.print_orientation ?? "portrait")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, print_orientation: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white"
+              >
+                <option value="portrait">세로 (기본)</option>
+                <option value="landscape">가로</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="pt-3 border-t border-stone-100 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">키오스크 첫 화면 안내 문구</span>
+              <input
+                type="text"
+                value={String(settings.user_notice ?? "")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, user_notice: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">수령 안내 문구</span>
+              <input
+                type="text"
+                value={String(settings.claim_notice ?? "")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, claim_notice: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">학번 입력 예시 문구</span>
+              <input
+                type="text"
+                value={String(settings.student_id_hint ?? "")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, student_id_hint: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-stone-600">개인정보 동의서 버전</span>
+              <input
+                type="text"
+                value={String(settings.consent_version ?? "")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, consent_version: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+              />
+            </label>
+            <label className="block space-y-1 md:col-span-2">
+              <span className="font-semibold text-stone-600">개인정보 수집·이용 안내 문구</span>
+              <textarea
+                rows={2}
+                value={String(settings.privacy_notice ?? "")}
+                onChange={(e) => setSettings((prev) => (prev ? { ...prev, privacy_notice: e.target.value } : prev))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm resize-y"
+              />
+            </label>
           </div>
 
           <div className="flex flex-wrap gap-5 pt-2 text-sm">
@@ -763,6 +1107,30 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                 onChange={(e) => setSettings((s) => (s ? { ...s, sound_enabled: e.target.checked } : s))}
               />
               <span>촬영 효과음 활성화</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.mirror_preview ?? true)}
+                onChange={(e) => setSettings((s) => (s ? { ...s, mirror_preview: e.target.checked } : s))}
+              />
+              <span>카메라 미리보기 좌우 반전</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.auto_print_enabled ?? true)}
+                onChange={(e) => setSettings((s) => (s ? { ...s, auto_print_enabled: e.target.checked } : s))}
+              />
+              <span>촬영 완료 후 자동 인화 큐 전송</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.auto_confirm_print ?? true)}
+                onChange={(e) => setSettings((s) => (s ? { ...s, auto_confirm_print: e.target.checked } : s))}
+              />
+              <span>프린터 에이전트 자동 완료 확인</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -778,7 +1146,7 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                 checked={Boolean(settings.auto_pause_on_printer_error)}
                 onChange={(e) => setSettings((s) => (s ? { ...s, auto_pause_on_printer_error: e.target.checked } : s))}
               />
-              <span>프린터·에이전트 장애 시 신규 촬영 자동 일시정지</span>
+              <span>프린터·에이전트 장애 시 신규 촬영 자동 일시정지 (&quot;프린터 점검 중...&quot; 표시)</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -797,7 +1165,56 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
               <span>테스트·모의 인화 건도 전광판에 표시</span>
             </label>
           </div>
-          <div className="pt-2 text-xs">
+        </div>
+      )}
+
+      {settings && admin.role === "super_admin" && (
+        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-sm">인화 현황 전광판(/display) 인증 토큰</h3>
+              <p className="text-xs text-stone-500 mt-0.5">전광판 화면 접속 시 입력하는 운영 기기 전용 토큰입니다.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleSave}
+                className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800"
+              >
+                음성 설정 저장
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await apiFetch<{ timeline: string }>("/api/admin/display/test-sequence", { method: "POST" });
+                  toast(`전광판 테스트 시작: ${res.timeline}`, "success");
+                }}
+                className="px-3 py-1.5 border border-stone-300 bg-stone-50 hover:bg-stone-100 rounded-lg text-xs font-semibold"
+              >
+                전광판 테스트 실행 (TEST번)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!(await webConfirm("전광판 인증 토큰을 새로 발급할까요? 기존 토큰으로 연결된 전광판은 새 토큰을 다시 입력해야 합니다.", "전광판 토큰 재발급"))) return;
+                  const pw = await webPrompt("전광판 토큰 재발급을 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
+                  if (!pw) return;
+                  try {
+                    await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
+                    const res = await apiFetch<{ display_device_token: string }>("/api/admin/display-token/regenerate", { method: "POST" });
+                    setSettings((prev) => (prev ? { ...prev, display_device_token: res.display_device_token } : prev));
+                    toast("전광판 토큰이 재발급되었습니다.", "success");
+                  } catch (err) {
+                    toast(err instanceof ApiError ? err.detail : "토큰 재발급 실패", "error");
+                  }
+                }}
+                className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold"
+              >
+                토큰 재발급
+              </button>
+            </div>
+          </div>
+          <div className="pt-1 text-xs">
             <label className="block space-y-1 max-w-md">
               <span className="font-semibold text-stone-600">전광판 음성 안내 목소리 (한국어 · 무료 AI / 브라우저)</span>
               <div className="flex gap-2">
@@ -854,48 +1271,6 @@ export function SettingsAndStatsSubTab({ admin }: { admin: AdminUser }) {
                 </button>
               </div>
             </label>
-          </div>
-        </div>
-      )}
-
-      {settings && admin.role === "super_admin" && (
-        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-bold text-sm">인화 현황 전광판(/display) 인증 토큰</h3>
-              <p className="text-xs text-stone-500 mt-0.5">전광판 화면 접속 시 입력하는 운영 기기 전용 토큰입니다.</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await apiFetch<{ timeline: string }>("/api/admin/display/test-sequence", { method: "POST" });
-                  toast(`전광판 테스트 시작: ${res.timeline}`, "success");
-                }}
-                className="px-3 py-1.5 border border-stone-300 bg-stone-50 hover:bg-stone-100 rounded-lg text-xs font-semibold"
-              >
-                전광판 테스트 실행 (TEST번)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!(await webConfirm("전광판 인증 토큰을 새로 발급할까요? 기존 토큰으로 연결된 전광판은 새 토큰을 다시 입력해야 합니다.", "전광판 토큰 재발급"))) return;
-                  const pw = await webPrompt("전광판 토큰 재발급을 위해 총괄 관리자 비밀번호를 입력하세요:", "", "비밀번호 재인증", true);
-                  if (!pw) return;
-                  try {
-                    await apiFetch("/api/auth/reauth", { method: "POST", body: JSON.stringify({ password: pw }) });
-                    const res = await apiFetch<{ display_device_token: string }>("/api/admin/display-token/regenerate", { method: "POST" });
-                    setSettings((prev) => (prev ? { ...prev, display_device_token: res.display_device_token } : prev));
-                    toast("전광판 토큰이 재발급되었습니다.", "success");
-                  } catch (err) {
-                    toast(err instanceof ApiError ? err.detail : "토큰 재발급 실패", "error");
-                  }
-                }}
-                className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold"
-              >
-                토큰 재발급
-              </button>
-            </div>
           </div>
           <div className="flex items-center gap-2">
             <code className="flex-1 p-2.5 bg-stone-50 border border-stone-200 rounded-lg font-mono text-xs break-all select-all">
@@ -966,12 +1341,12 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
   });
   const [busy, setBusy] = useState(false);
   const [keepCodeBusy, setKeepCodeBusy] = useState(false);
-  const [batches, setBatches] = useState<Array<{ id: number; name: string; total_count: number }>>([]);
+  const [batches, setBatches] = useState<Array<{ id: number; name: string; quantity: number }>>([]);
   const [selectedBatchId, setSelectedBatchId] = useState<string>("all");
 
   useEffect(() => {
     if (admin.role !== "super_admin") return;
-    apiFetch<Array<{ id: number; name: string; total_count: number }>>("/api/admin/tickets/batches")
+    apiFetch<Array<{ id: number; name: string; quantity: number }>>("/api/admin/tickets/batches")
       .then((list) => setBatches(list.filter((b) => b.name !== "__SYSTEM_TEST_PRINT__")))
       .catch(() => {});
   }, [admin.role]);
@@ -1114,7 +1489,7 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
               <option value="all">전체 티켓</option>
               {batches.map((b) => (
                 <option key={b.id} value={String(b.id)}>
-                  {b.name} ({b.total_count}매)
+                  {b.name} ({b.quantity}매)
                 </option>
               ))}
             </select>
@@ -1195,3 +1570,4 @@ export function SystemResetSubTab({ admin }: { admin: AdminUser }) {
     </div>
   );
 }
+

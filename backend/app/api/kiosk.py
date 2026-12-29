@@ -43,6 +43,7 @@ from app.models import (
     Ticket,
 )
 from app.services.audit_service import log_audit, log_error, resolve_errors
+from app.services.device_presence import record_device_presence
 from app.services.image_service import composite_four_cut, validate_and_save_capture
 from app.services.inventory_service import (
     confirm_reservation_for_order,
@@ -101,7 +102,8 @@ class PrintOrderRequest(BaseModel):
 
 
 @router.get("/status")
-def kiosk_status(db: Session = Depends(get_db)):
+def kiosk_status(request: Request, db: Session = Depends(get_db)):
+    record_device_presence("kiosk", request, step=(request.headers.get("x-kiosk-step") or "welcome")[:32])
     apply_auto_close_if_due(db)
     cfg = get_all_settings(db)
     inv = get_inventory_summary(db)
@@ -125,6 +127,9 @@ def kiosk_status(db: Session = Depends(get_db)):
             "event_name": cfg["event_name"],
             "club_name": cfg["club_name"],
             "school_name": cfg["school_name"],
+            "site_tab_title": cfg.get("site_tab_title", "코드온 포토부스 | CODEON PHOTOBOOTH"),
+            "brand_en_name": cfg.get("brand_en_name", "CODEON PHOTOBOOTH"),
+            "brand_ko_title": cfg.get("brand_ko_title", ""),
             "event_date": cfg["event_date"],
             "user_notice": cfg["user_notice"],
             "claim_notice": cfg["claim_notice"],

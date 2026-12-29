@@ -14,6 +14,7 @@ from app.core.security import (
     generate_secure_token,
     hash_password,
     hash_token,
+    iso_utc,
     rate_limiter,
     verify_password,
 )
@@ -142,7 +143,7 @@ def me(auth: Tuple[Admin, AdminSession] = Depends(get_current_admin)):
         "role": admin.role,
         "csrf_token": sess.csrf_token,
         "reauth_active": reauth_active,
-        "reauth_until": sess.reauth_until.isoformat() if reauth_active and sess.reauth_until else None,
+        "reauth_until": iso_utc(sess.reauth_until) if reauth_active and sess.reauth_until else None,
     }
 
 
@@ -196,8 +197,8 @@ def list_admins(
             "display_name": a.display_name,
             "role": a.role,
             "is_active": a.is_active,
-            "last_login_at": a.last_login_at.isoformat() if a.last_login_at else None,
-            "created_at": a.created_at.isoformat(),
+            "last_login_at": iso_utc(a.last_login_at),
+            "created_at": iso_utc(a.created_at),
         }
         for a in rows
     ]

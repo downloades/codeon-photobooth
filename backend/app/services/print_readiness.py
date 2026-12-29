@@ -6,6 +6,7 @@ from typing import Any, Dict
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
+from app.core.security import iso_utc
 from app.models import PrintAgent, PrintJob, PrintOrder
 from app.services.settings_service import get_setting
 
@@ -53,7 +54,7 @@ def get_equipment_readiness(db: Session) -> Dict[str, Any]:
         "queue_paused": queue_paused,
         "print_ready": print_ready,
         "delay_reason": delay_reason,
-        "last_seen_at": active_agent.last_seen_at.isoformat() if active_agent and active_agent.last_seen_at else None,
+        "last_seen_at": iso_utc(active_agent.last_seen_at) if active_agent else None,
     }
 
 

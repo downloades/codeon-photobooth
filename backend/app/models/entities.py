@@ -447,3 +447,47 @@ class ErrorLog(Base):
     resolved_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("admins.id", ondelete="SET NULL"), nullable=True)
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Inquiry(Base):
+    __tablename__ = "inquiries"
+    __table_args__ = (
+        Index("ix_inquiries_status_updated", "status", "updated_at"),
+        Index("ix_inquiries_student_lookup", "student_id", "phone_digits"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    inquiry_no: Mapped[str] = mapped_column(String(24), unique=True, nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(40), nullable=False, default="photo_lookup")
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    student_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    phone_digits: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(160), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")  # pending | answered | closed
+    client_uuid: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    student_has_unread: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_admin_reply_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    messages: Mapped[list["InquiryMessage"]] = relationship(
+        back_populates="inquiry",
+        cascade="all, delete-orphan",
+        order_by="InquiryMessage.id.asc()",
+    )
+
+
+class InquiryMessage(Base):
+    __tablename__ = "inquiry_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    inquiry_id: Mapped[int] = mapped_column(ForeignKey("inquiries.id", ondelete="CASCADE"), nullable=False, index=True)
+    sender_type: Mapped[str] = mapped_column(String(16), nullable=False)  # student | admin
+    sender_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    attachments_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    inquiry: Mapped[Inquiry] = relationship(back_populates="messages")

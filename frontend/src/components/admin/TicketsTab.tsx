@@ -5,6 +5,8 @@ import { apiFetch, ApiError } from "../../api/client";
 import { useFeedback } from "../ui/FeedbackProvider";
 import AdminSectionHeader from "./AdminSectionHeader";
 import { AdminUser, TicketRow } from "./AdminTypes";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../../utils/modalBackdrop";
+import { formatRetentionDday } from "../../utils/retentionDday";
 
 interface Batch {
   id: number;
@@ -263,9 +265,8 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
       {/* Ticket Issuance Modal */}
       {showIssueModal && admin.role === "super_admin" && createPortal(
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowIssueModal(false);
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setShowIssueModal(false))}
           className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
         >
           <form onSubmit={handleIssueBatch} className="my-auto w-full max-w-lg bg-white border border-stone-200 rounded-xl p-7 space-y-5 shadow-xl">
@@ -338,9 +339,8 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
       {/* A4 Duplex PDF Modal */}
       {showPdfPanel && createPortal(
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowPdfPanel(false);
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setShowPdfPanel(false))}
           className="fixed inset-0 w-screen h-dvh z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
         >
           <div className="my-auto w-full max-w-5xl bg-white border border-stone-300 rounded-xl p-7 sm:p-8 space-y-5 shadow-xl">
@@ -511,9 +511,8 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
       {/* Visual Alignment Test Modal (No PDF download) */}
       {showAlignTest && activeCfg && createPortal(
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowAlignTest(false);
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => setShowAlignTest(false))}
           className="fixed inset-0 w-screen h-dvh z-[60] bg-black/60 flex items-center justify-center p-4 overflow-y-auto"
         >
           <div className="my-auto w-full max-w-4xl bg-white border border-stone-300 rounded-xl p-6 sm:p-7 space-y-4 shadow-xl">
@@ -708,6 +707,14 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                     </div>
                   </td>
                   <td className="p-3 text-right space-x-1.5 text-xs whitespace-nowrap">
+                    {(() => {
+                      const dday = formatRetentionDday(t.recipient_masked?.retention_until, t.recipient_masked?.pii_deleted);
+                      return dday ? (
+                        <span className="inline-block px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200 font-mono text-[11px] font-medium align-middle">
+                          {dday}
+                        </span>
+                      ) : null;
+                    })()}
                     <button onClick={() => onSelectTicket(t.id)} className="px-2 py-1 border border-stone-300 rounded">상세</button>
                     {admin.role === "super_admin" && t.status !== "void" && (
                       <button onClick={() => handleReissue(t)} className="px-2 py-1 border border-stone-300 rounded">재발급</button>
@@ -744,7 +751,15 @@ export default function TicketsTab({ admin, onSelectTicket }: { admin: AdminUser
                 </span>
                 <span>{t.claim.status === "claimed" ? "수령완료" : "미수령"}</span>
               </div>
-              <div className="flex gap-2 pt-1 text-xs">
+              <div className="flex gap-2 pt-1 text-xs items-center">
+                {(() => {
+                  const dday = formatRetentionDday(t.recipient_masked?.retention_until, t.recipient_masked?.pii_deleted);
+                  return dday ? (
+                    <span className="px-2 py-1 rounded bg-stone-100 text-stone-600 border border-stone-200 font-mono text-[11px] font-medium shrink-0">
+                      {dday}
+                    </span>
+                  ) : null;
+                })()}
                 <button onClick={() => onSelectTicket(t.id)} className="flex-1 py-1.5 border border-stone-300 rounded font-medium">상세/수령</button>
               </div>
             </div>

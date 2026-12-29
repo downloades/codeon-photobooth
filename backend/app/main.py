@@ -7,10 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api import admin_ops, auth, frames, kiosk, print_agent, share, tickets
+from app.api import admin_ops, auth, frames, inquiry, kiosk, print_agent, share, tickets
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.reset_lock import is_db_resetting
+from app.services.audit_service import log_error
 from app.services.bootstrap_service import ensure_bootstrap_data
 
 
@@ -19,6 +20,17 @@ _RESET_BYPASS_PATHS = {
     "/api/system/reset-status",
     "/api/admin/system/reset",
 }
+
+_WEB_ERROR_PREFIXES = ("/api/share", "/api/inquiry", "/api/admin")
+
+
+def _record_web_error(*, code: str, message: str, severity: str = "error") -> None:
+    try:
+        with SessionLocal() as db:
+            log_error(db, source="web", code=code, message=message, severity=severity)
+            db.commit()
+    except Exception:
+        pass
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -32,11 +44,40 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 },
                 headers={"Cache-Control": "no-store"},
             )
-        response = await call_next(request)
+        path = request.url.path
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            if path.startswith("/api/"):
+                _record_web_error(
+                    code="HTTP_500",
+                    message=f"{request.method} {path} 서버 오류: {exc}",
+                    severity="error",
+                )
+            raise
+
+        if path.startswith("/api/"):
+            if response.status_code >= 500:
+                _record_web_error(
+                    code=f"HTTP_{response.status_code}",
+                    message=f"{request.method} {path} 응답 오류 (HTTP {response.status_code})",
+                    severity="error",
+                )
+            elif (
+                400 <= response.status_code < 500
+                and path.startswith(_WEB_ERROR_PREFIXES)
+                and not (path == "/api/admin/me" and response.status_code == 401)
+            ):
+                _record_web_error(
+                    code=f"HTTP_{response.status_code}",
+                    message=f"{request.method} {path} 요청 오류 (HTTP {response.status_code})",
+                    severity="warning",
+                )
+
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        if request.url.path.startswith("/api/"):
+        if path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
@@ -67,7 +108,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Capture-Session", "X-Display-Token", "X-Client-UUID"],
+        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Capture-Session", "X-Display-Token", "X-Client-UUID", "X-Kiosk-Step"],
     )
 
     app.include_router(auth.router)
@@ -77,6 +118,7 @@ def create_app() -> FastAPI:
     app.include_router(print_agent.router)
     app.include_router(admin_ops.router)
     app.include_router(share.router)
+    app.include_router(inquiry.router)
 
     @app.get("/api/health")
     def health():

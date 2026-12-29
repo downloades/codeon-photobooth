@@ -524,7 +524,15 @@ public sealed class MainForm : Form
                     await Task.Run(() => PrinterService.PrintSingleCopy(printerName, imgPath, _cfg, jobLabel), ct);
                     _logger.Info($"작업 #{job.JobId} ({unit.UnitIndex}/{job.CopiesRequested}매) 스풀러 전송 -> 인화 완료 대기 중");
 
-                    var (doneOk, doneErr) = await PrinterService.WaitForJobCompletionAsync(printerName, jobLabel, ct);
+                    var (doneOk, doneErr) = await PrinterService.WaitForJobCompletionAsync(
+                        printerName,
+                        jobLabel,
+                        ct,
+                        onWaitingNotice: notice =>
+                        {
+                            _logger.Warn($"작업 #{job.JobId} ({unit.UnitIndex}/{job.CopiesRequested}매) {notice}");
+                            _ = _api.ReportJobAsync(_cfg, job.JobId, "printing", notice, unitReports, ct);
+                        });
                     if (!doneOk)
                     {
                         _unitStore.Mark(unit.UnitUid, "uncertain");

@@ -1,7 +1,30 @@
-import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Clock, Download, Frame as FrameIcon, QrCode, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BarChart3, Clock, Download, Frame as FrameIcon, Mail, Monitor, QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import AdminSectionHeader from "./AdminSectionHeader";
+
+interface ConnectedDeviceInfo {
+  device_type: "kiosk" | "display";
+  device_id: string;
+  ip: string;
+  internal_ip: string;
+  device_label: string;
+  step: string;
+  is_online: boolean;
+  uptime_seconds: number;
+  connected_at: string;
+  last_seen_at: string;
+}
+
+function formatDurationKo(totalSeconds: number): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}시간 ${m}분 ${s}초`;
+  if (m > 0) return `${m}분 ${s}초`;
+  return `${s}초`;
+}
 
 interface StatsReport {
   completed_captures?: number;
@@ -35,12 +58,35 @@ interface StatsReport {
     }[];
     recent_lookups?: {
       student_id: string;
+      name?: string;
+      phone?: string;
       matched_count: number;
       ip?: string;
       internal_ip?: string;
       forwarded_for?: string;
       client_uuid?: string;
       created_at: string;
+    }[];
+  };
+  devices?: {
+    kiosks: ConnectedDeviceInfo[];
+    displays: ConnectedDeviceInfo[];
+  };
+  inquiries?: {
+    total_count: number;
+    pending_count: number;
+    answered_count: number;
+    closed_count: number;
+    recent: {
+      id: number;
+      inquiry_no: string;
+      category: string;
+      name: string;
+      student_id: string;
+      title: string;
+      status: string;
+      created_at: string;
+      updated_at: string;
     }[];
   };
   error_count: number;
@@ -52,9 +98,12 @@ export default function StatsTab() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
 
   const load = useCallback(
     async (manual = false) => {
+      if (inFlightRef.current && !manual) return;
+      inFlightRef.current = true;
       if (manual) setRefreshing(true);
       try {
         const res = await apiFetch<StatsReport>(`/api/admin/stats/report?include_test=${includeTest}`);
@@ -64,6 +113,7 @@ export default function StatsTab() {
       } catch (err) {
         setLoadError(err instanceof ApiError ? err.detail : "통계 데이터를 불러오지 못했습니다.");
       } finally {
+        inFlightRef.current = false;
         if (manual) setRefreshing(false);
       }
     },
@@ -71,11 +121,29 @@ export default function StatsTab() {
   );
 
   useEffect(() => {
-    load(false);
-    const t = window.setInterval(() => {
-      if (document.visibilityState === "visible") load(false);
-    }, 3000);
-    return () => window.clearInterval(t);
+    let active = true;
+    let timer: number | undefined;
+    const loop = async () => {
+      if (!active) return;
+      if (document.visibilityState === "visible") {
+        await load(false);
+      }
+      if (active) {
+        timer = window.setTimeout(loop, 1000);
+      }
+    };
+    loop();
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void load(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [load]);
 
   const s = report?.summary;
@@ -91,7 +159,7 @@ export default function StatsTab() {
         title="통계 리포트"
         description="행사 운영 현황, 프레임별 인기, 시간대별 추이 및 QR 웹 다운로드(/share) 통계를 상세히 확인합니다."
         lastUpdated={lastUpdated}
-        intervalLabel="3초"
+        intervalLabel="1초"
         actions={
           <div className="flex items-center gap-2">
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 bg-white border border-stone-300 rounded-lg px-3 py-2 cursor-pointer">
@@ -216,7 +284,7 @@ export default function StatsTab() {
               )}
             </div>
 
-            <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+            <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-base flex items-center gap-2">
                   <Clock className="w-4 h-4" /> 시간대별 촬영 추이
@@ -247,23 +315,25 @@ export default function StatsTab() {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <div className="h-36 flex items-end gap-2 pt-4 pb-1 px-2 border-b border-stone-200">
-                    {report.hourly.map((h) => {
-                      const pct = Math.max(8, Math.round((h.captures / maxHourly) * 100));
-                      return (
-                        <div key={h.hour} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
-                          <span className="text-[11px] font-bold text-stone-700">{h.captures}</span>
-                          <div
-                            className="w-full max-w-[36px] bg-emerald-600 rounded-t-md transition-all"
-                            style={{ height: `${pct}%` }}
-                            title={`${h.hour}: ${h.captures}팀 (${h.sheets}매)`}
-                          />
-                        </div>
-                      );
-                    })}
+                <div className="flex-1 flex flex-col gap-3">
+                  <div className="relative flex-1 min-h-[160px] border-b border-stone-200">
+                    <div className="absolute inset-0 flex items-end gap-2 pt-5 pb-1 px-2">
+                      {report.hourly.map((h) => {
+                        const pct = Math.max(8, Math.round((h.captures / maxHourly) * 100));
+                        return (
+                          <div key={h.hour} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
+                            <span className="text-[11px] font-bold text-stone-700">{h.captures}</span>
+                            <div
+                              className="w-full max-w-[36px] bg-emerald-600 rounded-t-md transition-all"
+                              style={{ height: `${pct}%` }}
+                              title={`${h.hour}: ${h.captures}팀 (${h.sheets}매)`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 px-2">
+                  <div className="flex items-center gap-2 px-2 shrink-0">
                     {report.hourly.map((h) => (
                       <div key={h.hour} className="flex-1 text-center text-[11px] font-semibold text-stone-500">
                         {h.hour}
@@ -329,23 +399,29 @@ export default function StatsTab() {
 
             {report.share.recent_lookups && report.share.recent_lookups.length > 0 && (
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-stone-500">최근 조회 시도 기록 (IP · 내부 IP · 브라우저 UUID)</div>
-                <div className="overflow-x-auto border border-stone-200 rounded-lg">
+                <div className="text-xs font-semibold text-stone-500">
+                  최근 조회 시도 기록 ({report.share.recent_lookups.length}건 · IP · 내부 IP · 브라우저 UUID)
+                </div>
+                <div className="overflow-x-auto max-h-[420px] overflow-y-auto border border-stone-200 rounded-lg">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-stone-50 border-b border-stone-200 text-stone-500">
+                    <thead className="sticky top-0 bg-stone-50 border-b border-stone-200 text-stone-500">
                       <tr>
-                        <th className="px-3 py-2">입력 학번</th>
-                        <th className="px-3 py-2">결과</th>
-                        <th className="px-3 py-2">접속 IP</th>
-                        <th className="px-3 py-2">내부/프록시 IP</th>
-                        <th className="px-3 py-2">클라이언트 UUID</th>
-                        <th className="px-3 py-2">일시</th>
+                        <th className="px-3 py-2 whitespace-nowrap">입력 학번</th>
+                        <th className="px-3 py-2 whitespace-nowrap">입력 이름</th>
+                        <th className="px-3 py-2 whitespace-nowrap">입력 전화번호</th>
+                        <th className="px-3 py-2 whitespace-nowrap">결과</th>
+                        <th className="px-3 py-2 whitespace-nowrap">접속 IP</th>
+                        <th className="px-3 py-2 whitespace-nowrap">내부/프록시 IP</th>
+                        <th className="px-3 py-2 whitespace-nowrap">클라이언트 UUID</th>
+                        <th className="px-3 py-2 whitespace-nowrap">일시</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
                       {report.share.recent_lookups.map((l, idx) => (
                         <tr key={`${l.student_id}-${idx}`}>
                           <td className="px-3 py-2 font-semibold text-stone-800 whitespace-nowrap">{l.student_id}</td>
+                          <td className="px-3 py-2 font-semibold text-stone-800 whitespace-nowrap">{l.name || "-"}</td>
+                          <td className="px-3 py-2 font-mono text-stone-700 whitespace-nowrap">{l.phone || "-"}</td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             {l.matched_count > 0 ? (
                               <span className="text-emerald-700 font-semibold">{l.matched_count}건 일치</span>
@@ -356,7 +432,7 @@ export default function StatsTab() {
                           <td className="px-3 py-2 font-mono text-stone-700 whitespace-nowrap">{l.ip || "-"}</td>
                           <td className="px-3 py-2 font-mono text-stone-500 whitespace-nowrap">{l.internal_ip || "-"}</td>
                           <td className="px-3 py-2 font-mono text-[11px] text-stone-600">{l.client_uuid || "-"}</td>
-                          <td className="px-3 py-2 text-stone-500 whitespace-nowrap">{new Date(l.created_at).toLocaleString("ko-KR")}</td>
+                          <td className="px-3 py-2 text-stone-500 whitespace-nowrap">{new Date(l.created_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -365,6 +441,141 @@ export default function StatsTab() {
               </div>
             )}
           </div>
+
+          {/* Connected Kiosk & Display Devices */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {[
+              {
+                title: "촬영 기기 (키오스크 /) 실시간 연결",
+                icon: Smartphone,
+                list: report.devices?.kiosks ?? [],
+              },
+              {
+                title: "전광판 기기 (/display) 실시간 연결",
+                icon: Monitor,
+                list: report.devices?.displays ?? [],
+              },
+            ].map(({ title, icon: DevIcon, list }) => {
+              const onlineCnt = list.filter((d) => d.is_online).length;
+              return (
+                <div key={title} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-base flex items-center gap-2">
+                      <DevIcon className="w-4 h-4" /> {title}
+                    </h3>
+                    <span
+                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                        onlineCnt > 0
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-stone-100 text-stone-500 border-stone-200"
+                      }`}
+                    >
+                      연결 중 {onlineCnt}대
+                    </span>
+                  </div>
+                  {list.length === 0 ? (
+                    <p className="text-xs text-stone-500 py-4 text-center">
+                      현재 접속 기록이 없습니다. 기기에서 페이지를 열면 자동으로 표시됩니다.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {list.map((d) => (
+                        <div
+                          key={d.device_id}
+                          className={`p-3 rounded-lg border text-xs space-y-1 ${
+                            d.is_online ? "border-emerald-200 bg-emerald-50/40" : "border-stone-200 bg-stone-50 opacity-75"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-stone-900 flex items-center gap-1.5">
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  d.is_online ? "bg-emerald-600" : "bg-stone-400"
+                                }`}
+                              />
+                              {d.is_online ? "연결 중" : "오프라인"} · {d.device_label}
+                            </span>
+                            <span className="font-mono font-bold text-stone-800">
+                              연결 {formatDurationKo(d.uptime_seconds)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-stone-600 font-mono">
+                            <span>IP: {d.ip}</span>
+                            <span>내부: {d.internal_ip}</span>
+                            <span>상태: {d.step}</span>
+                            <span>마지막: {new Date(d.last_seen_at).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul" })}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 1:1 Inquiry Summary */}
+          {report.inquiries && (
+            <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <Mail className="w-4 h-4" /> 1:1 문의함 (/inquiry) 현황
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200">
+                  <div className="text-xs text-stone-500">전체 문의</div>
+                  <div className="text-xl font-extrabold mt-0.5">{report.inquiries.total_count}건</div>
+                </div>
+                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200">
+                  <div className="text-xs text-amber-800">답변 대기</div>
+                  <div className="text-xl font-extrabold mt-0.5 text-amber-900">{report.inquiries.pending_count}건</div>
+                </div>
+                <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                  <div className="text-xs text-emerald-800">답변 완료</div>
+                  <div className="text-xl font-extrabold mt-0.5 text-emerald-900">{report.inquiries.answered_count}건</div>
+                </div>
+                <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200">
+                  <div className="text-xs text-stone-500">종료</div>
+                  <div className="text-xl font-extrabold mt-0.5">{report.inquiries.closed_count}건</div>
+                </div>
+              </div>
+              {report.inquiries.recent.length > 0 && (
+                <div className="overflow-x-auto max-h-60 overflow-y-auto border border-stone-200 rounded-lg">
+                  <table className="w-full text-xs text-left">
+                    <thead className="sticky top-0 bg-stone-50 border-b border-stone-200 text-stone-500">
+                      <tr>
+                        <th className="px-3 py-2 whitespace-nowrap">문의번호</th>
+                        <th className="px-3 py-2 whitespace-nowrap">학번 · 이름</th>
+                        <th className="px-3 py-2">제목</th>
+                        <th className="px-3 py-2 whitespace-nowrap">상태</th>
+                        <th className="px-3 py-2 whitespace-nowrap">갱신 일시</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {report.inquiries.recent.map((inq) => (
+                        <tr key={inq.id}>
+                          <td className="px-3 py-2 font-mono font-bold whitespace-nowrap">{inq.inquiry_no}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{inq.student_id} · {inq.name}</td>
+                          <td className="px-3 py-2 text-stone-800">{inq.title}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {inq.status === "pending" ? (
+                              <span className="text-amber-700 font-semibold">답변 대기</span>
+                            ) : inq.status === "answered" ? (
+                              <span className="text-emerald-700 font-semibold">답변 완료</span>
+                            ) : (
+                              <span className="text-stone-400">종료</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-stone-500 whitespace-nowrap">
+                            {new Date(inq.updated_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-600 flex items-center justify-between">
             <span className="flex items-center gap-1.5">

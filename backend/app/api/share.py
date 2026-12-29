@@ -19,7 +19,7 @@ from app.core.database import get_db
 from app.core.security import iso_utc, safe_join
 from app.models import CaptureSession, FinalPhoto, Recipient, Ticket
 from app.services.audit_service import log_audit
-from app.services.settings_service import get_all_settings
+from app.services.settings_service import get_all_settings, sanitize_share_contact_channels
 
 router = APIRouter(prefix="/api/share", tags=["share"])
 
@@ -116,12 +116,22 @@ def _verify_share_token(ticket_id: int, token: str) -> bool:
 @router.get("/info")
 def share_info(db: Session = Depends(get_db)):
     cfg = get_all_settings(db)
+    channels = [
+        ch
+        for ch in sanitize_share_contact_channels(cfg.get("share_contact_channels"))
+        if ch["enabled"] and (ch["label"] or ch["value"] or ch["url"])
+    ]
     return {
         "event_name": cfg["event_name"],
         "school_name": cfg["school_name"],
         "club_name": cfg["club_name"],
+        "site_tab_title": cfg.get("site_tab_title", "코드온 포토부스 | CODEON PHOTOBOOTH"),
+        "brand_en_name": cfg.get("brand_en_name", "CODEON PHOTOBOOTH"),
+        "brand_ko_title": cfg.get("brand_ko_title", ""),
         "event_date": cfg["event_date"],
         "retention_days": int(cfg["retention_days"]),
+        "contact_notice": str(cfg.get("share_contact_notice") or "").strip(),
+        "contact_channels": channels,
     }
 
 
@@ -184,7 +194,13 @@ def share_lookup(payload: ShareLookupRequest, request: Request, db: Session = De
         actor_type="public",
         actor_id=student_id,
         action="share_lookup",
-        detail={"matched_count": len(items), "expired_count": expired_count, **meta},
+        detail={
+            "matched_count": len(items),
+            "expired_count": expired_count,
+            "input_name": name,
+            "input_phone": payload.phone.strip(),
+            **meta,
+        },
         ip_address=meta["ip"],
     )
     db.commit()

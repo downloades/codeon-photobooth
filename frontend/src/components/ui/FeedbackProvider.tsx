@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { createPortal } from "react-dom";
 import { AlertCircle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import PasswordInput from "./PasswordInput";
+import { createBackdropClickHandler, handleBackdropPointerDown } from "../../utils/modalBackdrop";
 
 type ToastType = "info" | "success" | "error";
 
@@ -73,7 +74,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       }
     };
     checkResetStatus();
-    const timer = window.setInterval(checkResetStatus, 1000);
+    const timer = window.setInterval(checkResetStatus, 5000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -155,12 +156,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       {/* Web Alert Modal */}
       {alertState && createPortal(
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              alertState.resolve();
-              setAlertState(null);
-            }
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => {
+            alertState.resolve();
+            setAlertState(null);
+          })}
           className="fixed inset-0 w-screen h-dvh z-[115] bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
         >
           <div className="my-auto w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 space-y-4 shadow-xl">
@@ -185,12 +185,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       {/* Web Confirm Modal */}
       {confirmState && createPortal(
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              confirmState.resolve(false);
-              setConfirmState(null);
-            }
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => {
+            confirmState.resolve(false);
+            setConfirmState(null);
+          })}
           className="fixed inset-0 w-screen h-dvh z-[110] bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
         >
           <div className="my-auto w-full max-w-md bg-white border border-stone-200 rounded-xl p-6 space-y-4 shadow-xl">
@@ -224,12 +223,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       {/* Web Prompt Modal */}
       {promptState && createPortal(
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              promptState.resolve(null);
-              setPromptState(null);
-            }
-          }}
+          onPointerDown={handleBackdropPointerDown}
+          onClick={createBackdropClickHandler(() => {
+            promptState.resolve(null);
+            setPromptState(null);
+          })}
           className="fixed inset-0 w-screen h-dvh z-[110] bg-black/50 flex items-center justify-center p-4 overflow-y-auto"
         >
           <form

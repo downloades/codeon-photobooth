@@ -18,6 +18,11 @@ interface DisplayData {
   poll_ms?: number;
   callout_seconds?: number;
   voice_name?: string;
+  site_tab_title?: string;
+  brand_en_name?: string;
+  brand_ko_title?: string;
+  school_name?: string;
+  club_name?: string;
   server_time: string;
 }
 
@@ -91,8 +96,26 @@ export default function DisplayBoardPage() {
     if (inFlightRef.current && !isManual) return;
     inFlightRef.current = true;
     if (isManual) setManualRefreshing(true);
+    let displayUuid = "display-local";
     try {
-      const res = await apiFetch<DisplayData>("/api/display/status", { displayToken: token });
+      const existing = localStorage.getItem("codeon_display_client_uuid");
+      if (existing) {
+        displayUuid = existing;
+      } else {
+        displayUuid =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `display-${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem("codeon_display_client_uuid", displayUuid);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const res = await apiFetch<DisplayData>("/api/display/status", {
+        displayToken: token,
+        headers: { "X-Client-UUID": displayUuid },
+      });
       setData(res);
       setError(null);
       setLastUpdated(new Date());
@@ -194,6 +217,12 @@ export default function DisplayBoardPage() {
     }
   };
 
+  useEffect(() => {
+    if (data?.site_tab_title) {
+      document.title = data.site_tab_title;
+    }
+  }, [data?.site_tab_title]);
+
   if (!authed) {
     return (
       <div className="min-h-screen bg-stone-950 text-stone-100 flex items-center justify-center p-6">
@@ -232,8 +261,13 @@ export default function DisplayBoardPage() {
     <div className="min-h-dvh bg-stone-950 text-stone-100 flex flex-col p-4 sm:p-6 md:p-10 select-none break-keep">
       <header className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-stone-800">
         <div>
-          <p className="text-xs font-semibold tracking-widest text-stone-400">CODEON PHOTOBOOTH · 치동고등학교</p>
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight mt-1">코드온 포토부스 인화 현황</h1>
+          <p className="text-xs font-semibold tracking-widest text-stone-400">
+            {data?.brand_en_name || "CODEON PHOTOBOOTH"}
+            {data?.school_name ? ` · ${data.school_name}` : ""}
+          </p>
+          <h1 className="text-3xl md:text-4xl font-bold tracking-tight mt-1">
+            {data?.brand_ko_title?.trim() || `${data?.club_name || "코드온"} 포토부스`} 인화 현황
+          </h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {data?.is_delayed && (
