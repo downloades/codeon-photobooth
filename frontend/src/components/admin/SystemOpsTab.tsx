@@ -1157,14 +1157,6 @@ export function SettingsAndStatsSubTab({
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
-                checked={Boolean(settings.share_enabled ?? true)}
-                onChange={(e) => setSettings((s) => (s ? { ...s, share_enabled: e.target.checked } : s))}
-              />
-              <span>/share 사진 다운로드 페이지 공개 (해제 시 접속 차단)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
                 checked={Boolean(settings.mock_print_mode)}
                 onChange={(e) => setSettings((s) => (s ? { ...s, mock_print_mode: e.target.checked } : s))}
               />

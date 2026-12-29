@@ -122,7 +122,6 @@ def share_info(db: Session = Depends(get_db)):
         if ch["enabled"] and (ch["label"] or ch["value"] or ch["url"])
     ]
     return {
-        "share_enabled": bool(cfg.get("share_enabled", True)),
         "event_name": cfg["event_name"],
         "school_name": cfg["school_name"],
         "club_name": cfg["club_name"],
@@ -138,8 +137,6 @@ def share_info(db: Session = Depends(get_db)):
 
 @router.post("/lookup")
 def share_lookup(payload: ShareLookupRequest, request: Request, db: Session = Depends(get_db)):
-    if not bool(get_setting(db, "share_enabled", True)):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="현재 사진 다운로드(/share) 서비스가 일시 중단되었습니다. 1:1 문의를 이용해 주세요.")
     meta = _extract_client_meta(request, payload.client_uuid)
     rkey = _rate_key(meta)
     _check_rate_limit(rkey)
@@ -219,8 +216,6 @@ def share_get_photo(
     client_uuid: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    if not bool(get_setting(db, "share_enabled", True)):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="현재 사진 다운로드(/share) 서비스가 일시 중단되었습니다.")
     if not _verify_share_token(ticket_id, token):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="다운로드 권한이 없거나 만료되었습니다. 다시 조회해주세요.")
 

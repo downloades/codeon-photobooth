@@ -23,7 +23,6 @@ import { createBackdropClickHandler, handleBackdropPointerDown } from "../utils/
 type ShareStep = "welcome" | "lookup" | "gallery";
 
 interface ShareInfo {
-  share_enabled?: boolean;
   event_name: string;
   school_name: string;
   club_name: string;
@@ -326,29 +325,6 @@ export default function SharePage() {
       </header>
 
       <main className="flex-1 flex items-start sm:items-center justify-center p-4 pb-20 sm:p-6 overflow-y-auto">
-        {info?.share_enabled === false ? (
-          <div className="my-auto w-full max-w-lg bg-white border border-stone-200 rounded-xl p-6 sm:p-8 text-center space-y-5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
-              접속 제한 안내
-            </div>
-            <h1 className="text-2xl font-extrabold text-stone-900">
-              현재 사진 다운로드 페이지가 비공개 상태입니다
-            </h1>
-            <p className="text-sm text-stone-600 leading-relaxed">
-              현재 시스템 점검으로 <code>/share</code> 자동 조회가 일시 중단되었습니다.
-              <br />
-              사진 전달이 필요하신 경우 아래 <strong>1:1 문의하기</strong>로 대략적인 촬영 시간과 이름·학번·전화번호를 남겨주시면 확인 후 전달해 드리겠습니다.
-            </p>
-            <Link
-              to="/inquiry"
-              className="w-full py-3.5 rounded-xl bg-stone-900 text-white font-bold text-sm hover:bg-stone-800 transition flex items-center justify-center gap-2"
-            >
-              <Mail className="w-4 h-4" />
-              <span>1:1 문의하기로 사진 요청하기</span>
-            </Link>
-          </div>
-        ) : (
-        <>
         {step === "welcome" && (
           <div className="my-auto w-full max-w-2xl bg-white border border-stone-200 rounded-xl p-6 sm:p-8 md:p-12 text-center space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
@@ -586,8 +562,6 @@ export default function SharePage() {
               })}
             </div>
           </div>
-        )}
-        </>
         )}
       </main>
 
