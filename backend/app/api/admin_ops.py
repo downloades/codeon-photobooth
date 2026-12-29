@@ -342,13 +342,13 @@ def admin_dashboard(
     )
     unclaimed_cnt = max(0, used_tickets - claimed_cnt)
 
-    reconcile_system_health(db)
+    reconcile_system_health(db, force=True)
     unresolved_errors = db.query(func.count(ErrorLog.id)).filter(ErrorLog.resolved.is_(False)).scalar() or 0
     unresolved_items = (
         db.query(ErrorLog)
         .filter(ErrorLog.resolved.is_(False))
         .order_by(desc(ErrorLog.id))
-        .limit(5)
+        .limit(50)
         .all()
     )
     now = datetime.now(timezone.utc)
@@ -1115,13 +1115,13 @@ def equipment_check(
     )
 
     inv = get_inventory_summary(db)
-    reconcile_system_health(db)
+    reconcile_system_health(db, force=True)
     unresolved_errors = db.query(func.count(ErrorLog.id)).filter(ErrorLog.resolved.is_(False)).scalar() or 0
     unresolved_items = (
         db.query(ErrorLog)
         .filter(ErrorLog.resolved.is_(False))
         .order_by(desc(ErrorLog.id))
-        .limit(5)
+        .limit(50)
         .all()
     )
 
