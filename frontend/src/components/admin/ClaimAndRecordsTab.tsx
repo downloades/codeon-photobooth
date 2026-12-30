@@ -446,7 +446,24 @@ export default function ClaimAndRecordsTab({
                 <span className="text-xs font-bold text-stone-700 shrink-0">{r.display_queue_no || "-"}</span>
               </div>
               <div className="text-xs text-stone-500 mt-0.5 flex justify-between items-center gap-2">
-                <span>{r.recipient_masked ? `${r.recipient_masked.name} (${r.recipient_masked.student_id})` : "미촬영"}</span>
+                <span className="truncate">
+                  {r.recipient_masked
+                    ? `${r.recipient_masked.name} (${r.recipient_masked.student_id})`
+                    : r.has_final_photo || r.capture_status === "completed"
+                    ? "정보 미입력 (촬영완료)"
+                    : "미촬영"}
+                  {(r.used_at || r.created_at) && (
+                    <span className="ml-1.5 text-[11px] text-stone-400">
+                      ·{" "}
+                      {new Date(r.used_at || r.created_at).toLocaleString("ko-KR", {
+                        month: "numeric",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  )}
+                </span>
                 <span className="inline-flex items-center gap-1.5 shrink-0">
                   {(() => {
                     const dday = formatRetentionDday(r.recipient_masked?.retention_until, r.recipient_masked?.pii_deleted);
@@ -494,6 +511,9 @@ export default function ClaimAndRecordsTab({
                     : detail.capture_status === "in_progress"
                     ? "촬영중"
                     : "미촬영"}
+                  {(detail.used_at || detail.created_at) && (
+                    <> · 촬영일시: {new Date(detail.used_at || detail.created_at).toLocaleString("ko-KR")}</>
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5 text-xs">
